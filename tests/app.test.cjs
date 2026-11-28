@@ -5,10 +5,15 @@ const vm = require('node:vm');
 function app() {
   const elements = new Map();
   function el() {
+    let textContent = '';
     return {
       children: [],
       value: '',
-      textContent: '',
+      get textContent() { return textContent; },
+      set textContent(value) {
+        textContent = value;
+        this.children = [];
+      },
       classList: { toggle() {} },
       append(...v) {
         this.children.push(...v);
@@ -133,6 +138,110 @@ test('opening a record link copies its claim code when present and tolerates cli
   await Promise.resolve();
   assert.equal(run('copied.join()'), '00123456');
   assert.equal(run('state.records.every(r => r.opened)'), true);
+});
+test('scan feedback opens the scanned link, including an older duplicate', async t => {
+  const { run, elements } = app();
+  t.after(() => run('clearTimeout(feedbackTimer)'));
+  run(`
+    localStorage.getItem = () => JSON.stringify(state);
+    state.scanMode = 'qr';
+  `);
+  await run("record('https://example.com/first')");
+  const feedback = elements.get('feedback');
+  assert.equal(feedback.children[0].textContent, '打开');
+  assert.equal(feedback.children[0].target, '_blank');
+  await run("record('https://example.com/second')");
+  assert.equal(feedback.children[0].href, 'https://example.com/second');
+  await run("record('https://example.com/first')");
+  assert.match(feedback.textContent, /已记录过/);
+  assert.equal(feedback.children[0].href, 'https://example.com/first');
+  feedback.children[0].onclick();
+  assert.equal(run('state.records[0].opened'), true);
+  assert.equal(run('state.records[1].opened'), false);
+  await run("record('javascript:alert(1)')");
+  assert.equal(feedback.children.length, 0);
+});
+test('clipboard extraction groups mixed layouts and copies each field independently', async () => {
+  const { run, elements } = app();
+  run(String.raw`
+    let clipboard = '张三 11000019900101003x\r\n\r\n120000199002020020李四\n130000199003030038\n王小五\n' +
+      '①客户姓名： 赵六\n②客户身份证：１４００００１９９００４０４００４５\n③日期：11.28';
+    navigator.clipboard = {
+      async readText() { return clipboard; },
+      async writeText(value) { clipboard = value; }
+    };
+  `);
+  const extract = elements.get('extractIdentity');
+  await extract.onclick();
+  const results = elements.get('identityResults');
+  assert.equal(extract.textContent, '重新提取');
+  assert.equal(results.children.length, 4);
+  const toggle = elements.get('toggleIdentityResults');
+  assert.equal(toggle.hidden, false);
+  assert.equal(results.hidden, false);
+  toggle.onclick();
+  assert.equal(results.hidden, true);
+  assert.equal(toggle.textContent, '展开结果');
+  toggle.onclick();
+  assert.equal(results.hidden, false);
+  assert.equal(toggle.textContent, '收起结果');
+  const expected = [
+    ['张三', '11000019900101003X'],
+    ['李四', '120000199002020020'],
+    ['王小五', '130000199003030038'],
+    ['赵六', '140000199004040045']
+  ];
+  for (const [index, [name, number]] of expected.entries()) {
+    const [nameButton, idButton] = results.children[index].children;
+    assert.equal(nameButton.textContent, '姓名 · ' + name);
+    assert.equal(idButton.textContent, '身份证 · 尾号 ' + number.slice(-4));
+    await nameButton.onclick();
+    assert.equal(run('clipboard'), name);
+    await idButton.onclick();
+    assert.equal(run('clipboard'), number);
+  }
+
+  run("clipboard = '客户姓名：阿不都·阿力，公民身份号码：150000199005050052'");
+  await extract.onclick();
+  assert.equal(results.children.length, 1);
+  assert.equal(results.children[0].children[0].textContent, '姓名 · 阿不都·阿力');
+  assert.equal(results.children[0].children[1].textContent, '身份证 · 尾号 0052');
+
+  run("clipboard = '客户姓名：张三，身份证号：150000199005050055'");
+  await extract.onclick();
+  assert.equal(results.children.length, 1);
+  assert.equal(results.children[0].children[1].disabled, true);
+
+  run("clipboard = '订单号：011000019900101003X9，日期：11.28'");
+  await extract.onclick();
+  assert.equal(results.children.length, 0);
+  assert.equal(toggle.hidden, true);
+  assert.match(elements.get('identityStatus').textContent, /未匹配/);
+  run("navigator.clipboard.readText = async () => { throw Error('denied'); }");
+  await extract.onclick();
+  assert.match(elements.get('identityStatus').textContent, /无法读取剪贴板/);
+  assert.equal(extract.disabled, false);
+});
+test('numbered clipboard labels handle CRLF and invisible formatting in copied text', async () => {
+  const { run, elements } = app();
+  run(String.raw`
+    let copied;
+    navigator.clipboard = {
+      async readText() {
+        return '①客户姓名： 张三\r\n\u200b②客户身份证：4409002000\u200e08260024\r\n③日期：11.28';
+      },
+      async writeText(value) { copied = value; }
+    };
+  `);
+  await elements.get('extractIdentity').onclick();
+  const rows = elements.get('identityResults').children;
+  assert.equal(rows.length, 1);
+  const [nameButton, idButton] = rows[0].children;
+  assert.equal(nameButton.textContent, '姓名 · 张三');
+  assert.equal(idButton.disabled, false);
+  assert.equal(idButton.textContent, '身份证 · 尾号 0024');
+  await idButton.onclick();
+  assert.equal(run('copied'), '440900200008260024');
 });
 test('timestamps persist, first opening is retained and rebinding gets a new time', async () => {
   const { run } = app();

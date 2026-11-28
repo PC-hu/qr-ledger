@@ -97,12 +97,16 @@ function beep(duplicate = false) {
     }
   } catch (e) {}
 }
-function scanFeedback(r) {
-  message(r.duplicate ? '已记录过 · 编号 ' + fmt(r.id) : '✓ 已保存 · 编号 ' + fmt(r.id));
-  $('feedback').classList.toggle(r.duplicate ? 'scan-duplicate' : 'scan-success', true);
-  $('viewport').classList.toggle('scan-flash', !r.duplicate);
-  beep(!!r.duplicate);
-  if (!r.duplicate && navigator.vibrate) {
+function scanFeedback({ ticket, duplicate = false, updated = false }) {
+  const label = duplicate ? '已记录过' : updated ? '✓ 已补充领取码' : '✓ 已保存';
+  message(label + ' · 编号 ' + fmt(ticket.id));
+  const feedback = $('feedback');
+  const link = ticketLink(ticket, '打开', 'feedback-open');
+  if (link) feedback.append(link);
+  feedback.classList.toggle(duplicate ? 'scan-duplicate' : 'scan-success', true);
+  $('viewport').classList.toggle('scan-flash', !duplicate);
+  beep(duplicate);
+  if (!duplicate && navigator.vibrate) {
     try {
       navigator.vibrate(80);
     } catch (e) {}
@@ -166,9 +170,9 @@ async function record(content, claimCode = '', context = null) {
           return { conflict: true, id: old.id };
         if (claimCode && !old.claimCode) {
           old.claimCode = claimCode;
-          return { updated: true, id: old.id };
+          return { updated: true, ticket: old };
         }
-        return { duplicate: true, id: old.id };
+        return { duplicate: true, ticket: old };
       }
       const r = {
         id: s.next++,
@@ -181,16 +185,13 @@ async function record(content, claimCode = '', context = null) {
         bound: false
       };
       s.records.push(r);
-      return r;
+      return { ticket: r };
     });
     if (!result || !current()) return;
     last = identity;
     if (result.conflict)
       message('领取码与已有记录冲突 · 编号 ' + fmt(result.id) + '，请核对后手动修改', true);
-    else {
-      scanFeedback(result);
-      if (result.updated) $('feedback').textContent = '✓ 已补充领取码 · 编号 ' + fmt(result.id);
-    }
+    else scanFeedback(result);
   } catch (e) {}
 }
 function node(tag, cls, text) {
@@ -291,6 +292,19 @@ function ticketURL(content) {
   } catch (e) {
     return null;
   }
+}
+function ticketLink(ticket, text, className) {
+  const url = ticketURL(ticket.content);
+  if (!url) return null;
+  const link = node('a', className, text);
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.onclick = () => {
+    if (ticket.claimCode) void copyText(ticket.claimCode).catch(() => {});
+    void updateTicket(ticket.id, 'opened', true);
+  };
+  return link;
 }
 async function updateTicket(id, field, value) {
   try {
@@ -492,20 +506,7 @@ function render() {
     const row = node('article', 'row');
     row.append(node('div', 'num', fmt(r.id)));
     const body = node('div');
-    const url = ticketURL(r.content);
-    if (url) {
-      const link = node('a', 'content ticket-link', r.content);
-      link.href = url;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.onclick = () => {
-        if (r.claimCode) void copyClaimCode(r.claimCode).catch(() => {});
-        void updateTicket(r.id, 'opened', true);
-      };
-      body.append(link);
-    } else {
-      body.append(node('div', 'content', r.content));
-    }
+    body.append(ticketLink(r, r.content, 'content ticket-link') || node('div', 'content', r.content));
     body.append(ticketControls(r), recordCategory(r), claimControl(r));
     if (r.note) body.append(node('div', 'note', r.note));
     const info = node('div', 'rowinfo');
@@ -835,9 +836,146 @@ function validateClaimCode(value) {
   if (code && !/^\d+$/.test(code)) throw Error('领取码只能包含数字');
   return code;
 }
-async function copyClaimCode(code) {
-  await navigator.clipboard.writeText(code);
+async function copyText(text) {
+  await navigator.clipboard.writeText(text);
 }
+
+const ID_RE =
+  /(?<!\d)([1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx])(?!\d)/g;
+const NAME_RE = /(?<!\p{Script=Han})(\p{Script=Han}{2,4}(?:[·•・]\p{Script=Han}{1,4})*)(?!\p{Script=Han})/gu;
+const LABELS_RE =
+  /(?:客户|旅客|乘客|游客)?(?:持证人(?:姓名)?|姓名|名字|公民身份号码|身份证件?(?:号码|号)?|证件(?:号码|号)|出生日期|日期|生日|有效期|签发机关|住址|地址|性别|民族|订单(?:号|编号)?)\s*[:：=]?/gu;
+const STOP_RE =
+  /^(?:姓名|名字|持证人|客户|旅客|乘客|游客|身份|证件|号码|日期|生日|出生|签发|有效|住址|地址|性别|民族|公民)$/u;
+
+function isValidId(id) {
+  if (!/^\d{17}[\dX]$/.test(id)) return false;
+  const weights = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
+  let sum = 0;
+  for (let i = 0; i < weights.length; i++) sum += Number(id[i]) * weights[i];
+  return '10X98765432'[sum % 11] === id[17];
+}
+
+/** @returns {{ name?: string, idNumber?: string }[]} */
+function extractIdentities(text) {
+  if (!text) return [];
+  const clean = text.replace(/\p{Cf}/gu, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/^[ \t]*[①-⑳㉑-㊿]/gmu, '')
+    .normalize('NFKC')
+    .replace(LABELS_RE, ' ');
+
+  const ids = [];
+  for (const match of clean.matchAll(ID_RE)) {
+    const idNumber = match[1].toUpperCase();
+    if (isValidId(idNumber)) ids.push({ idNumber, index: match.index });
+  }
+
+  const names = [];
+  for (const match of clean.matchAll(NAME_RE)) {
+    const name = match[1];
+    if (!STOP_RE.test(name)) names.push({ name, index: match.index });
+  }
+
+  const used = new Set();
+  const records = [];
+  for (const id of ids) {
+    let closest = null;
+    let closestDistance = Infinity;
+    for (const candidate of names) {
+      if (used.has(candidate)) continue;
+      const distance = Math.abs(candidate.index - id.index);
+      if (distance < closestDistance) {
+        closest = candidate;
+        closestDistance = distance;
+      }
+    }
+    if (closest) {
+      used.add(closest);
+      records.push({ name: closest.name, idNumber: id.idNumber });
+    } else {
+      records.push({ idNumber: id.idNumber });
+    }
+  }
+  for (const candidate of names) {
+    if (!used.has(candidate)) records.push({ name: candidate.name });
+  }
+  return records;
+}
+function identityRow({ name, idNumber }) {
+  const row = node('div', 'identity-row');
+  const status = node('span', 'clipboard-status');
+  status.setAttribute('role', 'status');
+  const tail = idNumber?.slice(-4);
+  const fields = [
+    ['姓名', name, name],
+    ['身份证', idNumber, tail && '尾号 ' + tail]
+  ];
+  for (const [label, value, detail] of fields) {
+    const button = node('button', '', detail ? label + ' · ' + detail : label + '未匹配');
+    button.type = 'button';
+    button.disabled = !value;
+    if (value) {
+      button.setAttribute(
+        'aria-label',
+        `复制${label}，${name || '姓名未匹配'}${tail ? '，身份证尾号 ' + tail : ''}`
+      );
+      button.onclick = async () => {
+        status.textContent = '';
+        try {
+          await copyText(value);
+          status.textContent = label + '已复制';
+        } catch {
+          status.textContent = '复制失败，请检查浏览器剪贴板权限';
+        }
+      };
+    }
+    row.append(button);
+  }
+  row.append(status);
+  return row;
+}
+function setIdentityResultsExpanded(expanded) {
+  const toggle = $('toggleIdentityResults');
+  $('identityResults').hidden = !expanded;
+  toggle.textContent = expanded ? '收起结果' : '展开结果';
+  toggle.setAttribute('aria-expanded', String(expanded));
+}
+$('toggleIdentityResults').onclick = () => setIdentityResultsExpanded($('identityResults').hidden);
+$('extractIdentity').onclick = async () => {
+  const button = $('extractIdentity');
+  const results = $('identityResults');
+  const toggle = $('toggleIdentityResults');
+  const status = $('identityStatus');
+  button.disabled = true;
+  button.textContent = '提取姓名和证件号';
+  toggle.hidden = true;
+  setIdentityResultsExpanded(false);
+  results.replaceChildren();
+  status.textContent = '';
+  try {
+    const text = await navigator.clipboard.readText();
+    console.log('剪贴板原文', JSON.stringify(text));
+    const identities = await extractIdentities(text);
+    console.log('证件提取结果', JSON.stringify(identities.map(({ name, idNumber }) => ({
+      nameMatched: Boolean(name),
+      idTail: idNumber?.slice(-4) ?? null
+    }))));
+    for (const identity of identities) results.append(identityRow(identity));
+    if (identities.length) {
+      button.textContent = '重新提取';
+      toggle.hidden = false;
+      setIdentityResultsExpanded(true);
+    } else {
+      status.textContent = text.trim() ? '未匹配到姓名或身份证号' : '剪贴板没有可提取的文本';
+    }
+  } catch {
+    status.textContent = '无法读取剪贴板，请允许浏览器访问后重试';
+  } finally {
+    button.disabled = false;
+  }
+};
+
 let claimEditId = null;
 function claimControl(r) {
   const group = node('div', 'claim-control');
@@ -862,7 +1000,7 @@ function claimControl(r) {
     copy.onclick = async () => {
       status.textContent = '';
       try {
-        await copyClaimCode(code);
+        await copyText(code);
         status.textContent = '已复制';
       } catch {
         status.textContent = '复制失败，请手动复制';

@@ -47,6 +47,14 @@
             </button>
           </div>
           <div id="feedback" role="status" aria-live="polite"></div>
+          <div class="clipboard-tools">
+            <div class="clipboard-actions">
+              <button id="extractIdentity" type="button">提取姓名和证件号</button>
+              <button id="toggleIdentityResults" type="button" aria-controls="identityResults" aria-expanded="false" hidden>展开结果</button>
+            </div>
+            <div id="identityResults" hidden></div>
+            <div id="identityStatus" class="clipboard-status" role="status"></div>
+          </div>
           <div id="scanSettings" class="settings-panel" hidden>
             <div class="category-heading">
               <b>扫码分类</b>

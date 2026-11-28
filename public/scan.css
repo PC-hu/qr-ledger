@@ -1,3 +1,48 @@
+.feedback-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-height: 36px;
+  padding: 4px 12px;
+  border-radius: 7px;
+  background: #17664f;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.feedback-open:focus-visible {
+  outline: 3px solid #95c3ac;
+}
+.clipboard-tools {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.clipboard-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#identityResults:not([hidden]) {
+  margin-top: 8px;
+}
+.identity-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.identity-row + .identity-row {
+  margin-top: 8px;
+}
+.clipboard-status:not(:empty) {
+  color: #32674f;
+  font-size: 12px;
+}
+#identityStatus:not(:empty) {
+  margin-top: 6px;
+}
 .scan-mode {
   display: flex;
   align-items: center;
