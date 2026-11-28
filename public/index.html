@@ -42,19 +42,11 @@
           </div>
           <div class="toolbar">
             <button id="start" class="primary">⌁ 开始扫描</button>
-            <button id="scanSettingsToggle" class="panel-toggle" type="button" aria-expanded="false" aria-controls="scanSettings">
-              扫码设置
+            <button id="scanSettingsToggle" class="scan-settings-button" type="button" aria-label="扫码设置" title="扫码设置" aria-expanded="false" aria-controls="scanSettings">
+              <span aria-hidden="true">⚙&#xfe0e;</span>
             </button>
           </div>
           <div id="feedback" role="status" aria-live="polite"></div>
-          <div class="clipboard-tools">
-            <div class="clipboard-actions">
-              <button id="extractIdentity" type="button">提取姓名和证件号</button>
-              <button id="toggleIdentityResults" type="button" aria-controls="identityResults" aria-expanded="false" hidden>展开结果</button>
-            </div>
-            <div id="identityResults" hidden></div>
-            <div id="identityStatus" class="clipboard-status" role="status"></div>
-          </div>
           <div id="scanSettings" class="settings-panel" hidden>
             <div class="category-heading">
               <b>扫码分类</b>
@@ -97,22 +89,25 @@
         <section class="records" aria-labelledby="recordsTitle">
           <div class="sectionhead records-heading">
             <h2 id="recordsTitle">扫描记录</h2>
-            <div class="file-actions">
-              <button id="import">↑ 导入 CSV</button>
-              <button id="export">↓ 导出 CSV</button>
+            <div class="records-actions">
+              <div class="identity-actions">
+                <button id="extractIdentity" type="button" title="从剪贴板提取姓名和证件号">提取证件</button>
+                <button id="toggleIdentityResults" type="button" aria-controls="identityResults" aria-expanded="false" hidden>展开结果</button>
+              </div>
+              <button id="recordFiltersToggle" class="record-tools-button" type="button" aria-label="搜索、筛选和 CSV 导入导出" title="搜索、筛选和 CSV 导入导出" aria-expanded="false" aria-controls="recordFilters">
+                <span class="search-icon" aria-hidden="true"></span>
+              </button>
             </div>
-            <input id="csvFile" type="file" hidden />
           </div>
-          <div class="toolbar records-toolbar">
+          <div class="clipboard-tools">
+            <div id="identityResults" hidden></div>
+            <div id="identityStatus" class="clipboard-status" role="status"></div>
+          </div>
+          <div id="recordFilters" class="filters" hidden>
             <label class="search">
               <span aria-hidden="true">⌕</span>
               <input id="search" aria-label="搜索记录" placeholder="二维码、领取码或编号" type="search" />
             </label>
-            <button id="recordFiltersToggle" class="panel-toggle" type="button" aria-expanded="false" aria-controls="recordFilters">
-              <span id="filterLabel">筛选</span>
-            </button>
-          </div>
-          <div id="recordFilters" class="filters" hidden>
             <div class="filter-toolbar">
               <select id="addFilter" aria-label="添加筛选字段"></select>
               <button id="clearFilters" type="button">清空筛选</button>
@@ -121,6 +116,11 @@
             <div class="filter-meta">
               <span id="matchCount" role="status"></span>
               <span>下一编号 <b id="next">001</b></span>
+            </div>
+            <div class="file-actions">
+              <button id="import" type="button">导入 CSV</button>
+              <button id="export" type="button">导出 CSV</button>
+              <input id="csvFile" type="file" hidden />
             </div>
           </div>
           <div id="list"></div>

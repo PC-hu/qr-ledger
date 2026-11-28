@@ -347,10 +347,9 @@ function ticketControls(r) {
     await updateTicket(r.id, 'bound', input.checked);
     render();
   };
-  label.append(input, node('span', '', '已绑定实名'));
+  label.append(input, node('span', '', '已实名'));
   controls.append(label);
-  if (r.opened) controls.append(eventTime('首次打开', r.openedAt));
-  if (r.bound) controls.append(eventTime('绑定', r.boundAt));
+  if (r.claimCode) controls.append(node('span', 'claim-preview', '领取码 ' + r.claimCode));
   return controls;
 }
 const filterFields = {
@@ -477,13 +476,58 @@ function renderScanSettings() {
       ? '领取码裁图会发送给 DeepSeek，扫码记录保存在本机。'
       : '摄像头画面在本机处理，扫码记录保存在本机。';
 }
+const expandedRecords = new Set();
+function recordDetails(r) {
+  const details = node('div', 'row-details');
+  details.id = 'record-details-' + r.id;
+  details.append(recordCategory(r), claimControl(r));
+
+  const note = node('div', 'note-actions');
+  const edit = node('button', '', r.note ? '编辑备注' : '添加备注');
+  edit.type = 'button';
+  edit.onclick = () => {
+    editId = r.id;
+    $('editTitle').textContent = '备注 · ' + fmt(r.id);
+    $('note').value = r.note || '';
+    $('editor').showModal();
+  };
+  note.append(edit);
+  if (r.note) note.append(node('div', 'note', r.note));
+  details.append(note);
+
+  const info = node('div', 'rowinfo');
+  info.append(eventTime('扫描', r.time));
+  if (r.opened) info.append(eventTime('首次打开', r.openedAt));
+  if (r.bound) info.append(eventTime('绑定', r.boundAt));
+  const del = node('button', '', '删除');
+  del.type = 'button';
+  del.setAttribute('aria-label', '删除记录 ' + fmt(r.id));
+  del.onclick = async () => {
+    if (confirm('删除记录 ' + fmt(r.id) + '？其他编号不会改变。')) {
+      try {
+        await mutate(s => {
+          s.records = s.records.filter(x => x.id !== r.id);
+        });
+        expandedRecords.delete(r.id);
+        last = '';
+        message('已删除 ' + fmt(r.id) + '，编号不会复用');
+      } catch (e) {}
+    }
+  };
+  info.append(del);
+  details.append(info);
+  return details;
+}
 function render() {
   renderScanSettings();
   renderCategories();
   renderFilters();
   const q = $('search').value.trim().toLowerCase();
   const hasFilters = Object.values(filters).some(values => values.length);
-  $('filterLabel').textContent = hasFilters ? '筛选中' : '筛选';
+  const tools = $('recordFiltersToggle');
+  const isFiltering = Boolean(q || hasFilters);
+  tools.classList.toggle('has-active-filters', isFiltering);
+  tools.setAttribute('aria-label', tools.title + (isFiltering ? '（筛选中）' : ''));
   $('next').textContent = fmt(state.next);
   $('export').disabled = !state.records.length;
   const rows = filteredRecords(state.records, q, filters).sort((a, b) => b.id - a.id);
@@ -506,36 +550,37 @@ function render() {
     const row = node('article', 'row');
     row.append(node('div', 'num', fmt(r.id)));
     const body = node('div');
-    body.append(ticketLink(r, r.content, 'content ticket-link') || node('div', 'content', r.content));
-    body.append(ticketControls(r), recordCategory(r), claimControl(r));
-    if (r.note) body.append(node('div', 'note', r.note));
-    const info = node('div', 'rowinfo');
-    const t = node('time', '', new Date(r.time).toLocaleString('zh-CN', { hour12: false }));
-    t.dateTime = r.time;
-    info.append(t);
-    const edit = node('button', '', r.note ? '编辑备注' : '＋备注');
-    edit.onclick = () => {
-      editId = r.id;
-      $('editTitle').textContent = '备注 · ' + fmt(r.id);
-      $('note').value = r.note;
-      $('editor').showModal();
+    const link = ticketLink(r, r.content, 'content ticket-link');
+    if (link) {
+      const characters = Array.from(r.content);
+      const tail = characters.splice(-10).join('');
+      link.replaceChildren(
+        node('span', 'link-start', characters.join('')),
+        node('span', 'link-end', tail)
+      );
+      link.setAttribute('aria-label', r.content);
+    }
+    body.append(link || node('div', 'content', r.content));
+    body.append(ticketControls(r));
+    const details = recordDetails(r);
+    const toggle = node('button', 'panel-toggle row-toggle');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-controls', details.id);
+    const setExpanded = expanded => {
+      row.classList.toggle('row-expanded', expanded);
+      details.hidden = !expanded;
+      toggle.setAttribute('aria-expanded', String(expanded));
+      const label = (expanded ? '收起' : '展开') + '记录 ' + fmt(r.id) + ' 详情';
+      toggle.setAttribute('aria-label', label);
+      toggle.title = label;
     };
-    const del = node('button', '', '删除');
-    del.setAttribute('aria-label', '删除记录 ' + fmt(r.id));
-    del.onclick = async () => {
-      if (confirm('删除记录 ' + fmt(r.id) + '？其他编号不会改变。')) {
-        try {
-          await mutate(s => {
-            s.records = s.records.filter(x => x.id !== r.id);
-          });
-          last = '';
-          message('已删除 ' + fmt(r.id) + '，编号不会复用');
-        } catch (e) {}
-      }
+    setExpanded(expandedRecords.has(r.id));
+    toggle.onclick = () => {
+      if (details.hidden) expandedRecords.add(r.id);
+      else expandedRecords.delete(r.id);
+      setExpanded(expandedRecords.has(r.id));
     };
-    info.append(edit, del);
-    body.append(info);
-    row.append(body);
+    row.append(body, toggle, details);
     f.append(row);
   }
   list.append(f);
@@ -948,7 +993,7 @@ $('extractIdentity').onclick = async () => {
   const toggle = $('toggleIdentityResults');
   const status = $('identityStatus');
   button.disabled = true;
-  button.textContent = '提取姓名和证件号';
+  button.textContent = '提取证件';
   toggle.hidden = true;
   setIdentityResultsExpanded(false);
   results.replaceChildren();

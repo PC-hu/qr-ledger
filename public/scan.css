@@ -15,17 +15,22 @@
 .feedback-open:focus-visible {
   outline: 3px solid #95c3ac;
 }
+.scan-settings-button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  padding: 0;
+  font: 22px/1 'Segoe UI Symbol', sans-serif;
+}
+.scan-settings-button[aria-expanded='true'] {
+  background: #edf4ee;
+}
 .clipboard-tools {
-  margin-top: 8px;
+  margin-inline: 14px;
   font-size: 13px;
 }
-.clipboard-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
 #identityResults:not([hidden]) {
-  margin-top: 8px;
+  margin-bottom: 8px;
 }
 .identity-row {
   display: flex;
@@ -41,7 +46,7 @@
   font-size: 12px;
 }
 #identityStatus:not(:empty) {
-  margin-top: 6px;
+  margin-bottom: 8px;
 }
 .scan-mode {
   display: flex;
