@@ -91,7 +91,7 @@
             <h2 id="recordsTitle">扫描记录</h2>
             <div class="records-actions">
               <div class="identity-actions">
-                <button id="extractIdentity" type="button" title="从剪贴板提取姓名和证件号">提取证件</button>
+                <button id="extractIdentity" type="button" title="点击读取剪贴板，长按手动粘贴">提取证件</button>
                 <button id="toggleIdentityResults" type="button" aria-controls="identityResults" aria-expanded="false" hidden>展开结果</button>
               </div>
               <button id="recordFiltersToggle" class="record-tools-button" type="button" aria-label="搜索、筛选和 CSV 导入导出" title="搜索、筛选和 CSV 导入导出" aria-expanded="false" aria-controls="recordFilters">
@@ -100,8 +100,9 @@
             </div>
           </div>
           <div class="clipboard-tools">
-            <div id="identityResults" hidden></div>
             <div id="identityStatus" class="clipboard-status" role="status"></div>
+            <textarea id="identityPaste" rows="2" aria-label="粘贴证件文本" aria-describedby="identityStatus" placeholder="在此粘贴姓名和身份证号" hidden></textarea>
+            <div id="identityResults" hidden></div>
           </div>
           <div id="recordFilters" class="filters" hidden>
             <label class="search">

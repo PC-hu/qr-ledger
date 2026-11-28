@@ -23,6 +23,7 @@ function app() {
       },
       setAttribute() {},
       addEventListener() {},
+      focus() { this.focused = true; },
       getContext() {
         return {};
       },
@@ -217,10 +218,55 @@ test('clipboard extraction groups mixed layouts and copies each field independen
   assert.equal(results.children.length, 0);
   assert.equal(toggle.hidden, true);
   assert.match(elements.get('identityStatus').textContent, /未匹配/);
-  run("navigator.clipboard.readText = async () => { throw Error('denied'); }");
+});
+test('a long press opens the manual paste field independently of clipboard reading', async () => {
+  const { run, elements } = app();
+  run(`
+    let finishPress;
+    let clipboardReads = 0;
+    setTimeout = callback => { finishPress = callback; };
+    clearTimeout = () => { finishPress = undefined; };
+    navigator.clipboard = { async readText() { clipboardReads++; throw Error('denied'); } };
+  `);
+  const extract = elements.get('extractIdentity');
+  const paste = elements.get('identityPaste');
+  paste.hidden = true;
+
+  extract.onpointerdown({ button: 0, isPrimary: true });
+  extract.onpointerup();
+  assert.equal(run('finishPress'), undefined);
+  await assert.rejects(extract.onclick(), /denied/);
+  assert.equal(paste.hidden, true);
+
+  extract.onpointerdown({ button: 0, isPrimary: true });
+  run('finishPress()');
+  assert.equal(extract.hidden, true);
+  assert.equal(paste.hidden, false);
+  assert.equal(paste.focused, true);
   await extract.onclick();
-  assert.match(elements.get('identityStatus').textContent, /无法读取剪贴板/);
-  assert.equal(extract.disabled, false);
+  assert.equal(run('clipboardReads'), 1);
+
+  paste.value = '姓名：张三\n身份证号：440900200008260024';
+  paste.oninput({ inputType: 'insertFromPaste' });
+  const results = elements.get('identityResults');
+  assert.equal(paste.value, '');
+  assert.equal(results.hidden, false);
+  assert.equal(results.children.length, 1);
+  const [nameButton, idButton] = results.children[0].children;
+  assert.equal(nameButton.textContent, '姓名 · 张三');
+  assert.equal(idButton.textContent, '身份证 · 尾号 0024');
+
+  const toggle = elements.get('toggleIdentityResults');
+  toggle.onclick();
+  assert.equal(paste.hidden, true);
+  toggle.onclick();
+  assert.equal(paste.hidden, false);
+
+  paste.value = '123';
+  paste.oninput({ inputType: 'insertFromPaste' });
+  assert.equal(results.hidden, true);
+  assert.equal(results.children.length, 0);
+  assert.match(elements.get('identityStatus').textContent, /未匹配/);
 });
 test('numbered clipboard labels handle CRLF and invisible formatting in copied text', async () => {
   const { run, elements } = app();

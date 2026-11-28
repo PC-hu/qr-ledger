@@ -986,38 +986,69 @@ function setIdentityResultsExpanded(expanded) {
   toggle.textContent = expanded ? '收起结果' : '展开结果';
   toggle.setAttribute('aria-expanded', String(expanded));
 }
-$('toggleIdentityResults').onclick = () => setIdentityResultsExpanded($('identityResults').hidden);
-$('extractIdentity').onclick = async () => {
-  const button = $('extractIdentity');
+function showIdentityResults(text) {
   const results = $('identityResults');
-  const toggle = $('toggleIdentityResults');
-  const status = $('identityStatus');
-  button.disabled = true;
-  button.textContent = '提取证件';
-  toggle.hidden = true;
-  setIdentityResultsExpanded(false);
+  const identities = extractIdentities(text);
+  const hasMatches = identities.length > 0;
   results.replaceChildren();
-  status.textContent = '';
+  for (const identity of identities) results.append(identityRow(identity));
+  $('extractIdentity').textContent = hasMatches ? '重新提取' : '提取证件';
+  $('toggleIdentityResults').hidden = !hasMatches;
+  setIdentityResultsExpanded(hasMatches);
+  $('identityStatus').textContent = !hasMatches && text.trim() ? '未匹配到姓名或身份证号' : '';
+}
+const extractIdentityButton = $('extractIdentity');
+const identityPaste = $('identityPaste');
+let identityPressTimer;
+let identityReadPending = false;
+function cancelIdentityPress() {
+  clearTimeout(identityPressTimer);
+}
+function openIdentityPaste() {
+  cancelIdentityPress();
+  extractIdentityButton.hidden = true;
+  identityPaste.hidden = false;
+  $('identityStatus').textContent = '请长按输入框或使用快捷键粘贴';
+  identityPaste.focus();
+}
+extractIdentityButton.onpointerdown = event => {
+  if (!event.isPrimary || event.button !== 0) return;
+  identityPressTimer = setTimeout(openIdentityPaste, 550);
+};
+extractIdentityButton.onpointerup = cancelIdentityPress;
+extractIdentityButton.onpointerleave = cancelIdentityPress;
+extractIdentityButton.onpointercancel = cancelIdentityPress;
+extractIdentityButton.oncontextmenu = event => {
+  event.preventDefault();
+  openIdentityPaste();
+};
+$('toggleIdentityResults').onclick = () => {
+  const expanded = $('identityResults').hidden;
+  setIdentityResultsExpanded(expanded);
+  identityPaste.hidden = !extractIdentityButton.hidden || !expanded;
+};
+identityPaste.oninput = event => {
+  if (event.isComposing) return;
+  const text = identityPaste.value;
+  identityPaste.value = '';
+  if (text.trim()) showIdentityResults(text);
+};
+extractIdentityButton.onclick = async () => {
+  if (extractIdentityButton.hidden || identityReadPending) return;
+  const clipboard = navigator.clipboard;
+  if (typeof clipboard?.readText !== 'function') {
+    $('identityStatus').textContent = '无法读取剪贴板，可长按「提取证件」手动粘贴';
+    return;
+  }
+
+  identityReadPending = true;
   try {
-    const text = await navigator.clipboard.readText();
-    console.log('剪贴板原文', JSON.stringify(text));
-    const identities = await extractIdentities(text);
-    console.log('证件提取结果', JSON.stringify(identities.map(({ name, idNumber }) => ({
-      nameMatched: Boolean(name),
-      idTail: idNumber?.slice(-4) ?? null
-    }))));
-    for (const identity of identities) results.append(identityRow(identity));
-    if (identities.length) {
-      button.textContent = '重新提取';
-      toggle.hidden = false;
-      setIdentityResultsExpanded(true);
-    } else {
-      status.textContent = text.trim() ? '未匹配到姓名或身份证号' : '剪贴板没有可提取的文本';
-    }
-  } catch {
-    status.textContent = '无法读取剪贴板，请允许浏览器访问后重试';
+    const text = await clipboard.readText();
+    if (extractIdentityButton.hidden) return;
+    showIdentityResults(text);
+    if (!text.trim()) $('identityStatus').textContent = '剪贴板没有可提取的文本，请先复制文字';
   } finally {
-    button.disabled = false;
+    identityReadPending = false;
   }
 };
 
