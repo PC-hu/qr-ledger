@@ -81,6 +81,7 @@ test('the function reserves quota and forwards DeepSeek response bytes and statu
     assert.equal(options.headers.Authorization, 'Bearer redis-token');
     const [command, script, keyCount, key, requestId] = JSON.parse(options.body);
     assert.equal(command, 'EVAL');
+    assert.ok(script.includes('local windows = {{1000, 3}, {900000, 150}, {86400000, 900}}'));
     assert.ok(script.includes("redis.call('TIME')"));
     assert.equal(keyCount, 1);
     assert.equal(key, 'qr-ledger:claim-code:requests');
