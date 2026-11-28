@@ -114,6 +114,26 @@ test('opening a link persists opened without changing binding; binding is revers
   await run("updateTicket(1,'bound',false)");
   assert.equal(run('state.records[0].bound'), false);
 });
+test('opening a record link copies its claim code when present and tolerates clipboard denial', async () => {
+  const { run, elements } = app();
+  run(`
+    const copied = [];
+    navigator.clipboard = { async writeText(code) { copied.push(code); throw Error('denied'); } };
+    state = { next: 3, records: [
+      { id: 1, content: 'https://example.com/coded', claimCode: '00123456' },
+      { id: 2, content: 'https://example.com/uncoded' }
+    ] };
+    localStorage.getItem = () => JSON.stringify(state);
+    render();
+  `);
+  for (const index of [0, 1]) {
+    const row = elements.get('list').children[0].children[index];
+    assert.equal(row.children[1].children[0].onclick(), undefined);
+  }
+  await Promise.resolve();
+  assert.equal(run('copied.join()'), '00123456');
+  assert.equal(run('state.records.every(r => r.opened)'), true);
+});
 test('timestamps persist, first opening is retained and rebinding gets a new time', async () => {
   const { run } = app();
   run(

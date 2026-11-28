@@ -132,7 +132,6 @@ async function mutate(fn) {
     localStorage.setItem(KEY, JSON.stringify(fresh));
     state = fresh;
     render();
-    $('saved').textContent = '已自动保存';
     return result;
   };
   try {
@@ -442,6 +441,14 @@ $('clearFilters').onclick = () => {
   filters = {};
   render();
 };
+for (const panelId of ['scanSettings', 'recordFilters']) {
+  const panel = $(panelId);
+  const toggle = $(panelId + 'Toggle');
+  toggle.onclick = () => {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute('aria-expanded', String(!panel.hidden));
+  };
+}
 function renderScanSettings() {
   const dual = state.scanMode === 'both';
   $('scanMode').value = state.scanMode;
@@ -449,8 +456,8 @@ function renderScanSettings() {
   $('claimMethodSetting').hidden = !dual;
   $('viewport').classList.toggle('dual-mode', dual);
   $('scanHint').textContent = dual
-    ? '请将二维码和领取码一同拍入画面，支持倒置和侧转'
-    : '识别二维码后立即保存';
+    ? '将二维码和领取码拍入画面'
+    : '将二维码放入取景框';
   $('scanPrivacy').textContent =
     dual && state.claimMethod === 'api'
       ? '领取码裁图会发送给 DeepSeek，扫码记录保存在本机。'
@@ -461,8 +468,8 @@ function render() {
   renderCategories();
   renderFilters();
   const q = $('search').value.trim().toLowerCase();
-  $('count').textContent = state.records.length;
-  $('total').textContent = state.records.length;
+  const hasFilters = Object.values(filters).some(values => values.length);
+  $('filterLabel').textContent = hasFilters ? '筛选中' : '筛选';
   $('next').textContent = fmt(state.next);
   $('export').disabled = !state.records.length;
   const rows = filteredRecords(state.records, q, filters).sort((a, b) => b.id - a.id);
@@ -471,18 +478,13 @@ function render() {
   const list = $('list');
   list.replaceChildren();
   if (!rows.length) {
-    const e = node('div', 'empty');
-    e.append(
-      node('span', '', q || Object.keys(filters).length ? '⌕' : '▦'),
+    list.append(
       node(
         'div',
-        '',
-        q || Object.keys(filters).length
-          ? '没有符合条件的记录，请调整搜索或筛选'
-          : '还没有记录，开始扫描第一枚二维码吧'
+        'empty',
+        q || hasFilters ? '没有匹配的记录' : '暂无扫描记录'
       )
     );
-    list.append(e);
     return;
   }
   const f = document.createDocumentFragment();
@@ -497,6 +499,7 @@ function render() {
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.onclick = () => {
+        if (r.claimCode) void copyClaimCode(r.claimCode).catch(() => {});
         void updateTicket(r.id, 'opened', true);
       };
       body.append(link);
@@ -832,6 +835,9 @@ function validateClaimCode(value) {
   if (code && !/^\d+$/.test(code)) throw Error('领取码只能包含数字');
   return code;
 }
+async function copyClaimCode(code) {
+  await navigator.clipboard.writeText(code);
+}
 let claimEditId = null;
 function claimControl(r) {
   const group = node('div', 'claim-control');
@@ -856,7 +862,7 @@ function claimControl(r) {
     copy.onclick = async () => {
       status.textContent = '';
       try {
-        await navigator.clipboard.writeText(code);
+        await copyClaimCode(code);
         status.textContent = '已复制';
       } catch {
         status.textContent = '复制失败，请手动复制';

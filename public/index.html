@@ -10,140 +10,114 @@
   </head>
   <body>
     <header>
-      <a class="brand" href="#">
-        ▦
-        <b>码序</b>
-        <span>QR LEDGER</span>
-      </a>
-      <div class="header-actions">
-        <span class="local">● 仅保存在本机</span>
-        <button
-          id="share"
-          class="share-button"
-          title="分享网站二维码"
-          aria-label="显示网站二维码"
-          aria-haspopup="dialog"
-        >
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
-            <path
-              d="M2 2h8v8H2zm2 2v4h4V4zm10-2h8v8h-8zm2 2v4h4V4zM2 14h8v8H2zm2 2v4h4v-4zm8-4h4v4h-4zm6 0h4v2h-4zm0 4h2v4h-4v2h-4v-4h4v-2zm2 4h2v2h-2z"
-            />
-          </svg>
-        </button>
-      </div>
+      <h1 class="brand"><span aria-hidden="true">▦</span> 码序</h1>
+      <button
+        id="share"
+        class="share-button"
+        title="分享网站二维码"
+        aria-label="显示网站二维码"
+        aria-haspopup="dialog"
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+          <path
+            d="M2 2h8v8H2zm2 2v4h4V4zm10-2h8v8h-8zm2 2v4h4V4zM2 14h8v8H2zm2 2v4h4v-4zm8-4h4v4h-4zm6 0h4v2h-4zm0 4h2v4h-4v2h-4v-4h4v-2zm2 4h2v2h-2z"
+          />
+        </svg>
+      </button>
     </header>
     <main>
-      <div class="intro">
-        <div class="eyebrow">让每一次扫描，都有迹可循</div>
-        <h1>连续扫描，自动成册。</h1>
-        <p>对准二维码即可记录。编号、去重、保存，交给码序。</p>
-      </div>
       <div class="layout">
-        <section class="scanner">
+        <section class="scanner" aria-labelledby="scannerTitle">
           <div class="sectionhead">
-            <b>扫描工作台</b>
-            <span id="status">待开始</span>
+            <h2 id="scannerTitle">扫码</h2>
+            <span class="scan-status" id="status">待开始</span>
           </div>
           <div class="viewport" id="viewport">
             <video id="video" playsinline muted></video>
             <div class="reticle"></div>
             <div class="placeholder" id="placeholder">
-              <div class="qr">▦</div>
-              <b>将二维码放入取景框</b>
-              <p>支持实物与纸质二维码</p>
+              <div class="qr" aria-hidden="true">▦</div>
+              <b id="scanHint">将二维码放入取景框</b>
             </div>
-            <div class="camera-tag">后置摄像头 · 自动识别</div>
           </div>
-          <div id="feedback" role="status" aria-live="polite">准备就绪，点击下方开始扫描</div>
-          <button id="start" class="primary">⌁ 开始扫描</button>
-          <div class="category-heading">
-            <b>扫码分类</b>
-            <button id="manageCategories" type="button">管理</button>
+          <div class="toolbar">
+            <button id="start" class="primary">⌁ 开始扫描</button>
+            <button id="scanSettingsToggle" class="panel-toggle" type="button" aria-expanded="false" aria-controls="scanSettings">
+              扫码设置
+            </button>
           </div>
-          <div id="categories" class="category-options" role="group" aria-label="扫码分类"></div>
-          <label class="scan-mode" for="scanMode">
-            保存模式
-            <select id="scanMode">
-              <option value="qr">仅二维码</option>
-              <option value="both">二维码＋领取码</option>
-            </select>
-          </label>
-          <label id="claimMethodSetting" class="scan-mode" for="claimMethod" hidden>
-            领取码识别
-            <select id="claimMethod">
-              <option value="local">本地 OCR</option>
-              <option value="api">DeepSeek API</option>
-            </select>
-          </label>
-          <p id="scanHint" class="small"></p>
-          <label class="sound-setting">
-            <input id="ocrDebugEnabled" type="checkbox" />
-            OCR 调试模式
-          </label>
-          <section id="ocrDebug" class="ocr-debug" hidden aria-label="OCR 调试面板">
-            <b>OCR 调试</b>
-            <p id="ocrDebugStatus" role="status">等待识别；请选择“二维码＋领取码”模式。</p>
-            <p id="ocrDebugQR"></p>
-            <div id="ocrDebugAttempts"></div>
-          </section>
-          <label class="sound-setting">
-            <input id="soundEnabled" type="checkbox" />
-            扫描提示音
-          </label>
-          <div class="tips">
-            <span>01 对准二维码</span>
-            <span>02 自动保存</span>
-            <span>03 继续扫描</span>
+          <div id="feedback" role="status" aria-live="polite"></div>
+          <div id="scanSettings" class="settings-panel" hidden>
+            <div class="category-heading">
+              <b>扫码分类</b>
+              <button id="manageCategories" type="button">管理</button>
+            </div>
+            <div id="categories" class="category-options" role="group" aria-label="扫码分类"></div>
+            <label class="scan-mode" for="scanMode">
+              保存模式
+              <select id="scanMode">
+                <option value="qr">仅二维码</option>
+                <option value="both">二维码＋领取码</option>
+              </select>
+            </label>
+            <label id="claimMethodSetting" class="scan-mode" for="claimMethod" hidden>
+              领取码识别
+              <select id="claimMethod">
+                <option value="local">本地 OCR</option>
+                <option value="api">DeepSeek API</option>
+              </select>
+            </label>
+            <div class="scan-options">
+              <label class="sound-setting">
+                <input id="soundEnabled" type="checkbox" />
+                扫描提示音
+              </label>
+              <label class="sound-setting">
+                <input id="ocrDebugEnabled" type="checkbox" />
+                OCR 调试模式
+              </label>
+            </div>
+            <section id="ocrDebug" class="ocr-debug" hidden aria-label="OCR 调试面板">
+              <b>OCR 调试</b>
+              <p id="ocrDebugStatus" role="status">等待识别；请选择“二维码＋领取码”模式。</p>
+              <p id="ocrDebugQR"></p>
+              <div id="ocrDebugAttempts"></div>
+            </section>
+            <p id="scanPrivacy" class="small"></p>
           </div>
-          <p id="scanPrivacy" class="small"></p>
         </section>
-        <section class="records">
-          <div class="sectionhead">
-            <div><b>扫描记录</b><span class="count" id="count">0</span></div>
+        <section class="records" aria-labelledby="recordsTitle">
+          <div class="sectionhead records-heading">
+            <h2 id="recordsTitle">扫描记录</h2>
             <div class="file-actions">
               <button id="import">↑ 导入 CSV</button>
               <button id="export">↓ 导出 CSV</button>
             </div>
             <input id="csvFile" type="file" hidden />
           </div>
-          <div class="summary">
-            <div>
-              <small>已记录</small>
-              <strong id="total">0</strong>
-            </div>
-            <div>
-              <small>下一个编号</small>
-              <strong id="next">001</strong>
-            </div>
-            <span id="saved">自动保存已开启</span>
+          <div class="toolbar records-toolbar">
+            <label class="search">
+              <span aria-hidden="true">⌕</span>
+              <input id="search" aria-label="搜索记录" placeholder="二维码、领取码或编号" type="search" />
+            </label>
+            <button id="recordFiltersToggle" class="panel-toggle" type="button" aria-expanded="false" aria-controls="recordFilters">
+              <span id="filterLabel">筛选</span>
+            </button>
           </div>
-          <label class="search">
-            ⌕
-            <input id="search" placeholder="搜索二维码、领取码或编号" type="search" />
-          </label>
-          <div class="filters">
+          <div id="recordFilters" class="filters" hidden>
             <div class="filter-toolbar">
               <select id="addFilter" aria-label="添加筛选字段"></select>
               <button id="clearFilters" type="button">清空筛选</button>
             </div>
             <div id="filterGroups"></div>
-            <p class="filter-hint">同一字段多选满足任意一项；不同字段同时满足。不选值表示不限。</p>
-            <div id="matchCount" role="status" aria-live="polite"></div>
-          </div>
-          <div class="listhead">
-            <span>编号 / 二维码内容</span>
-            <span>扫描时间</span>
+            <div class="filter-meta">
+              <span id="matchCount" role="status"></span>
+              <span>下一编号 <b id="next">001</b></span>
+            </div>
           </div>
           <div id="list"></div>
-          <div class="footnote">
-            点击链接仅标记已打开 · 绑定实名后请手动开启开关 · 导出包含全部记录
-          </div>
         </section>
       </div>
-      <footer>
-        <b>每一码，都井然有序。</b>
-        <span>数据保存在当前浏览器；清除浏览器数据会删除记录，请及时导出备份。</span>
-      </footer>
     </main>
     <canvas id="canvas" hidden></canvas>
     <dialog id="editor">
