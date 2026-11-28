@@ -1,0 +1,16 @@
+{
+  "name": "qr-ledger",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/dev.cjs",
+    "test": "node --test tests/app.test.cjs tests/ocr.test.cjs tests/claim-code.test.mjs",
+    "test:ocr": "node --test tests/ocr.integration.cjs",
+    "vendor:ocr": "node scripts/vendor-ocr.cjs"
+  },
+  "devDependencies": {
+    "@tesseract.js-data/chi_sim": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "sharp": "0.35.5",
+    "tesseract.js": "7.0.0"
+  }
+}
