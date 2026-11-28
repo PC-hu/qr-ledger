@@ -43,11 +43,11 @@ CSV 导入兼容旧版四、六、八、九列及新版十列导出文件，末�
 
 将仓库导入 Vercel，项目根目录使用仓库根目录，Framework Preset 选 `Other`，静态产物目录为 `public`。Vercel 直接托管网页，并将 `api/claim-code.mjs` 部署到同源的 `/api/claim-code`。
 
-在 Vercel 项目的 **Settings → Environment Variables** 添加 `API_KEY`，值为 DeepSeek API 密钥。选择 `Production`，需要在预览部署中试用时也配置 `Preview`。保存后重新部署。
+在 Vercel Marketplace 将 [Upstash for Redis](https://vercel.com/marketplace/upstash/upstash-kv) 连接到项目，确认目标环境有 `KV_REST_API_URL` 和可写的 `KV_REST_API_TOKEN`。在 **Settings → Environment Variables** 添加 DeepSeek 密钥 `API_KEY`，配置 `Production`，需要在预览部署中试用时也给 `Preview` 配置这三个变量。保存后重新部署。连接同一 Redis 数据库的部署共用额度。
 
-本地联调可在仓库根目录的 `.env.local` 中写入 `API_KEY=你的_DeepSeek_API_密钥`，使用 Node.js 20.12 或更新版本运行 `npm run dev`。该命令加载本地密钥并启动 Vercel CLI，无需关联项目。打开 `http://localhost:8000`，确认保存模式为“二维码＋领取码”，领取码识别为“DeepSeek API”。已关联 Vercel 项目时，也可以配置 `Development` 环境变量并直接运行 `vercel dev`。
+本地联调可在仓库根目录的 `.env.local` 中配置上述三个环境变量，使用 Node.js 20.12 或更新版本运行 `npm run dev`。该命令加载本地配置并启动 Vercel CLI，无需关联项目。打开 `http://localhost:8000`，确认保存模式为“二维码＋领取码”，领取码识别为“DeepSeek API”。已关联 Vercel 项目时，也可以配置 `Development` 环境变量并直接运行 `vercel dev`。
 
-浏览器只把校正后的领取码裁图发送到同源接口。函数校验 PNG 或 JPEG 并调用 DeepSeek Flash，原样转发 DeepSeek 的响应体和 HTTP 状态。浏览器解析模型输出，保留数字的前导零。扫码记录保存在当前浏览器，密钥只由函数读取。公开启用 API 时，请限制可调用接口的用户，调用费用由配置密钥的账户承担。
+浏览器只把校正后的领取码裁图发送到同源接口。函数校验 PNG 或 JPEG，再向 Redis 申请全站额度，通过后调用 DeepSeek Flash 并原样转发响应体和 HTTP 状态。三个滚动窗口同时生效，每秒最多 2 次，每小时最多 150 次，每 24 小时最多 300 次。超限返回 `429` 和 `Retry-After`。Redis 未配置或不可用时返回 `503`，可切换到本地 OCR。浏览器解析模型输出，保留数字的前导零。扫码记录保存在当前浏览器，密钥只由函数读取。
 
 ## 文件
 

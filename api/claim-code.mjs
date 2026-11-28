@@ -1,8 +1,40 @@
+import { randomUUID } from 'node:crypto';
+
 const maxImageBytes = 2_500_000;
 const imageSignatures = new Map([
   ['image/png', Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])],
   ['image/jpeg', Buffer.from([255, 216, 255])]
 ]);
+
+const claimQuotaKey = 'qr-ledger:claim-code:requests';
+const reserveClaimQuota = `
+local key = KEYS[1]
+local windows = {{1000, 2}, {3600000, 150}, {86400000, 300}}
+local day = windows[3][1]
+local time = redis.call('TIME')
+local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+
+redis.call('ZREMRANGEBYSCORE', key, '-inf', now - day)
+local count = redis.call('ZCARD', key)
+local retryAfter = 0
+for _, window in ipairs(windows) do
+  local duration, limit = window[1], window[2]
+  -- The limit-th most recent request must leave this window before another can enter.
+  local rank = count - limit
+  if rank >= 0 then
+    local entry = redis.call('ZRANGE', key, rank, rank, 'WITHSCORES')
+    retryAfter = math.max(retryAfter, tonumber(entry[2]) + duration - now)
+  end
+end
+
+if retryAfter > 0 then
+  return retryAfter
+end
+
+redis.call('ZADD', key, now, ARGV[1])
+redis.call('PEXPIRE', key, day)
+return 0
+`;
 
 function jsonError(status, error, headers) {
   return Response.json(
@@ -12,6 +44,28 @@ function jsonError(status, error, headers) {
       headers: { 'Cache-Control': 'no-store', ...headers }
     }
   );
+}
+
+async function claimQuotaRetryAfter(requestSignal) {
+  const url = process.env.KV_REST_API_URL;
+  const token = process.env.KV_REST_API_TOKEN;
+  if (!url || !token) throw Error('Claim quota Redis is not configured');
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    redirect: 'error',
+    signal: AbortSignal.any([requestSignal, AbortSignal.timeout(3_000)]),
+    body: JSON.stringify(['EVAL', reserveClaimQuota, 1, claimQuotaKey, randomUUID()])
+  });
+  if (!response.ok) throw Error(`Claim quota Redis returned HTTP ${response.status}`);
+
+  const { result } = await response.json();
+  if (!Number.isSafeInteger(result) || result < 0) throw Error('Invalid claim quota result');
+  return Math.ceil(result / 1000);
 }
 
 async function claimCode(request) {
@@ -62,6 +116,18 @@ async function claimCode(request) {
   const image = Buffer.concat(chunks, imageBytes);
   if (!image.subarray(0, signature.length).equals(signature)) {
     return jsonError(400, '领取码裁图无效');
+  }
+
+  let retryAfter;
+  try {
+    retryAfter = await claimQuotaRetryAfter(request.signal);
+  } catch {
+    return jsonError(503, '云端领取码识别暂不可用，请稍后重试或切换到本地 OCR');
+  }
+  if (retryAfter > 0) {
+    return jsonError(429, '云端领取码识别请求已达上限，请稍后重试或切换到本地 OCR', {
+      'Retry-After': String(retryAfter)
+    });
   }
 
   const timeout = AbortSignal.timeout(20_000);
