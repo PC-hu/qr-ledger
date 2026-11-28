@@ -166,6 +166,22 @@ function storedApp() {
   return result;
 }
 
+test('list sorts by descending number and shows a newly scanned record first', async () => {
+  const { run, elements } = storedApp();
+  const rowNumbers = () =>
+    elements.get('list').children[0].children.map(row => row.children[0].textContent);
+  await run(`mutate(s => mergeRecords(s, [
+    { id: 12, content: 'first import', time: '2026-10-23', note: '' },
+    { id: 2, content: 'second import', time: '2026-10-24', note: '' },
+    { id: 9, content: 'third import', time: '2026-10-25', note: '' }
+  ]))`);
+  assert.deepEqual(rowNumbers(), ['012', '009', '002']);
+
+  await run("record('new scan')");
+  run('clearTimeout(feedbackTimer)');
+  assert.deepEqual(rowNumbers(), ['013', '012', '009', '002']);
+});
+
 test('dual mode only saves complete pairs and does not suppress a later successful read', async () => {
   const { run } = storedApp();
   run("state.scanMode='both'");

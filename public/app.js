@@ -463,7 +463,7 @@ function render() {
   $('total').textContent = state.records.length;
   $('next').textContent = fmt(state.next);
   $('export').disabled = !state.records.length;
-  const rows = filteredRecords(state.records, q, filters);
+  const rows = filteredRecords(state.records, q, filters).sort((a, b) => b.id - a.id);
   $('matchCount').textContent =
     '符合条件 ' + rows.length + ' 条 / 共 ' + state.records.length + ' 条';
   const list = $('list');
@@ -833,18 +833,37 @@ function validateClaimCode(value) {
 let claimEditId = null;
 function claimControl(r) {
   const group = node('div', 'claim-control');
-  group.append(node('span', '', '领取码：' + (r.claimCode || '未记录')));
-  const button = node('button', '', r.claimCode ? '修改' : '补填');
+  const code = r.claimCode;
+  group.append(node('span', '', '领取码：' + (code || '未记录')));
+  const button = node('button', '', code ? '修改' : '补填');
   button.type = 'button';
   button.setAttribute('aria-label', '编辑记录 ' + fmt(r.id) + ' 领取码');
   button.onclick = () => {
     claimEditId = r.id;
     $('claimTitle').textContent = '领取码 · ' + fmt(r.id);
-    $('claimInput').value = r.claimCode || '';
+    $('claimInput').value = code || '';
     $('claimError').textContent = '';
     $('claimDialog').showModal();
   };
-  group.append(button);
+  if (code) {
+    const copy = node('button', '', '复制');
+    copy.type = 'button';
+    copy.setAttribute('aria-label', '复制记录 ' + fmt(r.id) + ' 的领取码');
+    const status = node('span');
+    status.setAttribute('role', 'status');
+    copy.onclick = async () => {
+      status.textContent = '';
+      try {
+        await navigator.clipboard.writeText(code);
+        status.textContent = '已复制';
+      } catch {
+        status.textContent = '复制失败，请手动复制';
+      }
+    };
+    group.append(copy, button, status);
+  } else {
+    group.append(button);
+  }
   return group;
 }
 $('saveClaim').onclick = async () => {
