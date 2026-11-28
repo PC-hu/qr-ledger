@@ -5,6 +5,13 @@
   else root.TicketOCR = api;
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
+  const cropLeft = -0.75;
+  const cropTop = 1.02;
+  const cropSpanX = 3;
+  const cropSpanY = 0.85;
+  const fullCropWidth = 1400;
+  const fullCropHeight = 400;
+
   function extractClaimCode(text) {
     const normalized = String(text).normalize('NFKC').replace(/\r\n?/g, '\n');
     if ((normalized.match(/领\s*取\s*码/g) || []).length !== 1) return '';
@@ -39,7 +46,27 @@
     };
   }
 
-  function claimCrop(frame, location) {
+  function fitClaimCrop(map, maxWidth) {
+    const maxHeight = Math.round((maxWidth * fullCropHeight) / fullCropWidth);
+    const topLeft = map(cropLeft, cropTop);
+    const topRight = map(cropLeft + cropSpanX, cropTop);
+    const bottomLeft = map(cropLeft, cropTop + cropSpanY);
+    const bottomRight = map(cropLeft + cropSpanX, cropTop + cropSpanY);
+    const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+    // Use the shorter projected edges to avoid enlarging the narrower side of a tilted ticket.
+    const width = Math.min(distance(topLeft, topRight), distance(bottomLeft, bottomRight));
+    const height = Math.min(distance(topLeft, bottomLeft), distance(topRight, bottomRight));
+    if (!Number.isFinite(width) || !Number.isFinite(height)) {
+      return { width: maxWidth, height: maxHeight };
+    }
+    const scale = Math.min(1, maxWidth / width, maxHeight / height);
+    return {
+      width: Math.max(1, Math.floor(width * scale)),
+      height: Math.max(1, Math.floor(height * scale))
+    };
+  }
+
+  function claimCrop(frame, location, maxWidth) {
     const corners = [
       location.topLeftCorner,
       location.topRightCorner,
@@ -47,13 +74,15 @@
       location.bottomLeftCorner
     ];
     const map = projectiveMap(corners);
-    const width = 1400,
-      height = 400,
-      data = new Uint8ClampedArray(width * height * 4);
+    const { width, height } =
+      maxWidth === undefined
+        ? { width: fullCropWidth, height: fullCropHeight }
+        : fitClaimCrop(map, maxWidth);
+    const data = new Uint8ClampedArray(width * height * 4);
     data.fill(255);
     for (let y = 0; y < height; y++)
       for (let x = 0; x < width; x++) {
-        const p = map(-0.75 + (x / width) * 3, 1.02 + (y / height) * 0.85);
+        const p = map(cropLeft + (x / width) * cropSpanX, cropTop + (y / height) * cropSpanY);
         if (
           !Number.isFinite(p.x) ||
           !Number.isFinite(p.y) ||

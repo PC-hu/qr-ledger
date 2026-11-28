@@ -6,6 +6,7 @@ const image = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==',
   'base64'
 );
+const jpeg = Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9', 'hex');
 
 function request(options = {}) {
   return new Request('https://qr-ledger.example/api/claim-code', {
@@ -29,21 +30,28 @@ test('the function forwards DeepSeek response bytes and status unchanged', async
   const responses = [
     {
       status: 200,
+      type: 'image/png',
+      source: image,
       body: '{ "choices": [{"finish_reason":"stop","message":{"content":"00123456"}}], "usage": {} }\n'
     },
-    { status: 429, body: '{ "error": { "message": "Rate limit exceeded" } }\n' }
+    {
+      status: 429,
+      type: 'image/jpeg',
+      source: jpeg,
+      body: '{ "error": { "message": "Rate limit exceeded" } }\n'
+    }
   ];
   const upstream = t.mock.fn(async (url, options) => {
     assert.equal(url, 'https://api.deepseek.com/chat/completions');
     assert.equal(options.headers.Authorization, 'Bearer test-key');
     const payload = JSON.parse(options.body);
     assert.equal(payload.model, 'deepseek-flash');
+    const { status, body, type, source } = responses[upstream.mock.callCount()];
     assert.equal(
       payload.messages[0].content[1].image_url.url,
-      `data:image/png;base64,${image.toString('base64')}`
+      `data:${type};base64,${source.toString('base64')}`
     );
 
-    const { status, body } = responses[upstream.mock.callCount()];
     return new Response(body, {
       status,
       headers: { 'Content-Type': 'application/json; charset=utf-8' }
@@ -51,8 +59,8 @@ test('the function forwards DeepSeek response bytes and status unchanged', async
   });
   globalThis.fetch = upstream;
 
-  for (const { status, body } of responses) {
-    const response = await claimCode.fetch(request());
+  for (const { status, body, type, source } of responses) {
+    const response = await claimCode.fetch(request({ headers: { 'Content-Type': type }, body: source }));
     assert.equal(response.status, status);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8');
@@ -62,5 +70,7 @@ test('the function forwards DeepSeek response bytes and status unchanged', async
 
   const invalidImage = await claimCode.fetch(request({ body: 'invalid PNG bytes' }));
   assert.equal(invalidImage.status, 400);
+  const mislabeledImage = await claimCode.fetch(request({ headers: { 'Content-Type': 'image/jpeg' } }));
+  assert.equal(mislabeledImage.status, 400);
   assert.equal(upstream.mock.callCount(), 2);
 });

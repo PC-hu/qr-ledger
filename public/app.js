@@ -3,6 +3,8 @@ const KEY = 'qr-ledger-v1';
 const qrDisappearanceMs = 900;
 const claimApiRetryDelayMs = 2000;
 const maxClaimApiAttempts = 4; // The initial request and three automatic retries.
+const claimPngUploadThreshold = 64 * 1024;
+const claimJpegQuality = 0.88;
 const $ = id => document.getElementById(id);
 let state = { next: 1, records: [] },
   storageOK = true,
@@ -17,8 +19,8 @@ function normalizeSettings(s) {
   if (!Array.isArray(s.categories) || !s.categories.length) s.categories = ['50票档', '198票档'];
   if (!s.categories.includes(s.selectedCategory)) s.selectedCategory = s.categories[0];
   if (typeof s.soundEnabled !== 'boolean') s.soundEnabled = true;
-  if (!['qr', 'both'].includes(s.scanMode)) s.scanMode = 'qr';
-  if (s.claimMethod !== 'api') s.claimMethod = 'local';
+  if (!['qr', 'both'].includes(s.scanMode)) s.scanMode = 'both';
+  if (!['local', 'api'].includes(s.claimMethod)) s.claimMethod = 'api';
   return s;
 }
 function read() {
@@ -980,9 +982,13 @@ function claimSurface(crop) {
   surface.getContext('2d').putImageData(new ImageData(crop.data, crop.width, crop.height), 0, 0);
   return surface;
 }
-async function recognizeClaimByApi(surface, signal) {
-  const image = await new Promise(resolve => surface.toBlob(resolve, 'image/png'));
+async function recognizeClaimByApi(surface, signal, compressLargePng) {
+  let image = await new Promise(resolve => surface.toBlob(resolve, 'image/png'));
   if (!image) throw Error('领取码裁图生成失败');
+  if (compressLargePng && image.size > claimPngUploadThreshold) {
+    const jpeg = await new Promise(resolve => surface.toBlob(resolve, 'image/jpeg', claimJpegQuality));
+    if (jpeg?.type === 'image/jpeg' && jpeg.size < image.size) image = jpeg;
+  }
 
   const response = await fetch('api/claim-code', { method: 'POST', body: image, signal });
   const result = await response.json().catch(() => null);
@@ -1026,6 +1032,7 @@ async function scanClaim(content, frame, location, context) {
     ? (claimApiScan ??= { content, attempts: 0, retryAt: 0, lastSeenAt: now })
     : null;
   if (apiScan && (apiScan.attempts >= maxClaimApiAttempts || now < apiScan.retryAt)) return;
+  const firstApiAttempt = apiScan?.attempts === 0;
 
   ocrBusy = true;
   const current = () => scanContextCurrent(context);
@@ -1046,12 +1053,13 @@ async function scanClaim(content, frame, location, context) {
       if ($('ocrDebugEnabled').checked)
         $('ocrDebugStatus').textContent = '正在识别校正后的领取码裁图…';
       const result = useApi
-        ? { text: await recognizeClaimByApi(surface, claimRequest.signal) }
+        ? { text: await recognizeClaimByApi(surface, claimRequest.signal, firstApiAttempt) }
         : (await worker.recognize(surface)).data;
       if (current() && debug && debug.generation === ocrDebugGeneration) {
         const confidence = useApi ? '' : ' · 置信度 ' + result.confidence;
         debug.caption.textContent =
-          method + confidence + ' · ' + Math.round(performance.now() - started) + ' ms';
+          `${method} · ${surface.width} × ${surface.height}${confidence} · ` +
+          Math.round(performance.now() - started) + ' ms';
         debug.text.textContent = result.text || '（未识别到领取码）';
       }
       return result.text;
@@ -1061,7 +1069,7 @@ async function scanClaim(content, frame, location, context) {
       apiScan.attempts++;
     }
     const code = useApi
-      ? await recognize(TicketOCR.claimCrop(frame, location))
+      ? await recognize(TicketOCR.claimCrop(frame, location, firstApiAttempt ? 840 : 1400))
       : await TicketOCR.recognizeClaim(frame, location, recognize, current);
     if (!current()) return;
     const retryLimitMessage =

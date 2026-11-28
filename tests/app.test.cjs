@@ -166,8 +166,23 @@ function storedApp() {
   return result;
 }
 
+test('scan settings default to dual mode and API while preserving stored choices', () => {
+  const { run, elements } = app();
+  assert.equal(elements.get('scanMode').value, 'both');
+  assert.equal(elements.get('claimMethod').value, 'api');
+  assert.equal(elements.get('claimMethodSetting').hidden, false);
+  run(`localStorage.getItem = () => JSON.stringify({ next: 2, records: [{ id: 1 }] });`);
+  assert.equal(run('read().scanMode'), 'both');
+  assert.equal(run('read().claimMethod'), 'api');
+  assert.equal(run('read().records[0].id'), 1);
+  run(`localStorage.getItem = () => JSON.stringify({ next: 1, records: [], scanMode: 'qr', claimMethod: 'local' });`);
+  assert.equal(run('read().scanMode'), 'qr');
+  assert.equal(run('read().claimMethod'), 'local');
+});
+
 test('list sorts by descending number and shows a newly scanned record first', async () => {
   const { run, elements } = storedApp();
+  run("state.scanMode='qr'");
   const rowNumbers = () =>
     elements.get('list').children[0].children.map(row => row.children[0].textContent);
   await run(`mutate(s => mergeRecords(s, [
@@ -198,6 +213,7 @@ test('dual mode only saves complete pairs and does not suppress a later successf
 });
 test('dual scan fills a missing claim without changing metadata; conflicts never overwrite', async () => {
   const { run, elements } = storedApp();
+  run("state.scanMode='qr'");
   await run("record('ticket')");
   run(
     "state.records[0].bound=true;state.scanMode='both';state.selectedCategory='198票档';invalidateScan()"
@@ -250,6 +266,7 @@ test('claim codes round trip through CSV as strings and legacy nine-column CSV r
 });
 test('claim editor validates, saves and permits clearing; mode choice persists', async () => {
   const { run, elements } = storedApp();
+  run("state.scanMode='qr'");
   await run("record('ticket')");
   run('claimControl(state.records[0]).children[1].onclick()');
   elements.get('claimInput').value = '１２３４';
@@ -269,7 +286,7 @@ test('claim editor validates, saves and permits clearing; mode choice persists',
 test('OCR late results are discarded, and a busy worker never queues a second ticket', async () => {
   const { run } = storedApp();
   run(
-    `state.scanMode='both';running=true;let finish;getOCRWorker=async()=>({});TicketOCR={recognizeClaim:()=>new Promise(resolve=>{finish=resolve})};const pending=scanContext();`
+    `state.scanMode='both';state.claimMethod='local';running=true;let finish;getOCRWorker=async()=>({});TicketOCR={recognizeClaim:()=>new Promise(resolve=>{finish=resolve})};const pending=scanContext();`
   );
   const job = run("scanClaim('ticket',{}, {},pending)");
   await Promise.resolve();
@@ -282,7 +299,7 @@ test('OCR late results are discarded, and a busy worker never queues a second ti
 });
 test('OCR failure stops dual scanning without saving or switching mode', async () => {
   const { run, elements } = storedApp();
-  run("state.scanMode='both';running=true;getOCRWorker=async()=>{throw Error('load failed')}");
+  run("state.scanMode='both';state.claimMethod='local';running=true;getOCRWorker=async()=>{throw Error('load failed')}");
   await run("scanClaim('ticket',{}, {},scanContext())");
   assert.equal(run('state.records.length'), 0);
   assert.equal(run('running'), false);
@@ -291,7 +308,7 @@ test('OCR failure stops dual scanning without saving or switching mode', async (
 });
 test('API claim recognition sends one corrected crop and skips the local worker', async () => {
   const { run, elements } = storedApp();
-  run(`state.scanMode='both';running=true;let requests=0,crops=0,workerLoads=0;
+  run(`state.scanMode='both';state.claimMethod='local';running=true;let requests=0,crops=0,workerLoads=0;
   getOCRWorker=async()=>{workerLoads++;throw Error('Unexpected local OCR load')};
   AbortController=class {signal={};abort(){}};
   performance={now:()=>0};
@@ -319,6 +336,39 @@ test('API claim recognition sends one corrected crop and skips the local worker'
   assert.equal(run('crops'), 1);
   assert.equal(run('workerLoads'), 0);
   run('clearTimeout(feedbackTimer)');
+});
+test('the initial API upload uses JPEG only when a large PNG can be made smaller', async () => {
+  const { run } = app();
+  const upload = (pngBytes, jpegBytes, firstAttempt) =>
+    run(`recognizeClaimByApi(uploadSurface(${pngBytes}, ${jpegBytes}), undefined, ${firstAttempt})`);
+  run(`
+    const attemptedFormats = [];
+    let uploadedType;
+    const uploadSurface = (pngBytes, jpegBytes) => ({
+      toBlob(callback, type) {
+        attemptedFormats.push(type);
+        const bytes = type === 'image/png' ? pngBytes : jpegBytes;
+        callback(new Blob([new Uint8Array(bytes)], { type }));
+      }
+    });
+    fetch = async (url, { body }) => {
+      uploadedType = body.type;
+      return { ok: true, json: async () => ({
+        choices: [{ finish_reason: 'stop', message: { content: 'NONE' } }]
+      }) };
+    };
+  `);
+  for (const [pngBytes, jpegBytes, firstAttempt, formats, expected] of [
+    [60_000, 20_000, true, 'image/png', 'image/png'],
+    [90_000, 20_000, true, 'image/png,image/jpeg', 'image/jpeg'],
+    [90_000, 95_000, true, 'image/png,image/jpeg', 'image/png'],
+    [90_000, 20_000, false, 'image/png', 'image/png']
+  ]) {
+    run('attemptedFormats.length = 0');
+    await upload(pngBytes, jpegBytes, firstAttempt);
+    assert.equal(run("attemptedFormats.join(',')"), formats);
+    assert.equal(run('uploadedType'), expected);
+  }
 });
 test('the browser handles empty, incomplete and failed DeepSeek responses', async () => {
   const { run } = app();
@@ -361,7 +411,8 @@ test('the camera loop validates QR content before cropping and caps DeepSeek ret
     Object.assign($('video'), { readyState: 2, videoWidth: 100, videoHeight: 100 });
 
     let content = null;
-    let sourceFrames = 0, crops = 0, requests = 0;
+    let sourceFrames = 0, requests = 0;
+    const cropWidths = [];
     const location = {
       topLeftCorner: { x: 10, y: 10 },
       topRightCorner: { x: 30, y: 10 },
@@ -375,7 +426,7 @@ test('the camera loop validates QR content before cropping and caps DeepSeek ret
 
     AbortController = class { signal = {}; };
     performance = { now: () => now };
-    TicketOCR = { claimCrop: () => { crops++; return {}; } };
+    TicketOCR = { claimCrop: (frame, location, width = 1400) => { cropWidths.push(width); return {}; } };
     claimSurface = () => ({ toBlob: callback => callback(new Blob(['image'])) });
     fetch = async () => {
       requests++;
@@ -393,7 +444,7 @@ test('the camera loop validates QR content before cropping and caps DeepSeek ret
     await frame();
   }
   assert.equal(run('sourceFrames'), 0);
-  assert.equal(run('crops'), 0);
+  assert.equal(run('cropWidths.length'), 0);
   assert.equal(run('requests'), 0);
 
   run("content = 'ticket'");
@@ -410,7 +461,7 @@ test('the camera loop validates QR content before cropping and caps DeepSeek ret
     await frame();
   }
   assert.equal(run('requests'), 4);
-  assert.equal(run('crops'), 4);
+  assert.equal(run("cropWidths.join(',')"), '840,1400,1400,1400');
   assert.equal(run('state.records.length'), 0);
   assert.match(elements.get('feedback').textContent, /已达自动重试上限/);
 
@@ -431,6 +482,7 @@ test('the camera loop validates QR content before cropping and caps DeepSeek ret
   run("content = 'different ticket'; now += 160");
   await frame();
   assert.equal(run('requests'), 6);
+  assert.equal(run("cropWidths.slice(-2).join(',')"), '840,840');
 });
 test('dual-mode storage failure does not consume a number or report success', async () => {
   const { run, elements } = storedApp();
@@ -466,6 +518,7 @@ test('camera loop uses one full snapshot for dual mode and skips OCR in QR-only 
 });
 test('scan saves selected literal category; repeat scan preserves original and suppresses feedback', async () => {
   const { run, elements } = storedApp();
+  run("state.scanMode='qr'");
   assert.equal(run('state.selectedCategory'), '50票档');
   await run("record('first')");
   assert.equal(run('state.records[0].category'), '50票档');
@@ -484,6 +537,7 @@ test('scan saves selected literal category; repeat scan preserves original and s
 });
 test('category management preserves historical text and selection; single record can be corrected', async () => {
   const { run, elements } = storedApp();
+  run("state.scanMode='qr'");
   await run("record('ticket')");
   elements.get('manageCategories').onclick();
   elements.get('categoryNames').value = '普通票\n VIP票 \n普通票';
@@ -509,7 +563,7 @@ test('CSV preserves literal categories including escaped formulas, while legacy 
 });
 test('failed storage never signals success and stops scanning', async () => {
   const { run, elements } = storedApp();
-  run("localStorage.setItem=()=>{throw Error('QuotaExceededError')};running=true");
+  run("state.scanMode='qr';localStorage.setItem=()=>{throw Error('QuotaExceededError')};running=true");
   await run("record('not-saved')");
   assert.equal(run('state.records.length'), 0);
   assert.equal(run('running'), false);

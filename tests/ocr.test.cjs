@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { extractClaimCode, projectiveMap, recognizeClaim } = require('../public/ocr.js');
+const { extractClaimCode, projectiveMap, claimCrop, recognizeClaim } = require('../public/ocr.js');
 
 test('extracts labeled digits, preserves zeroes, normalizes spacing and fullwidth text', () => {
   for (const text of [
@@ -55,6 +55,54 @@ test('perspective map matches corners, including upside down quadrilaterals', ()
       assert.ok(Math.abs(map(x, y).y - points[i].y) < 1e-6);
     });
   }
+});
+test('claim crops below the API limits keep their source dimensions and area', () => {
+  const width = 128;
+  const height = 96;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      data[i] = x;
+      data[i + 1] = y;
+    }
+  }
+  const frame = { width, height, data };
+  const location = {
+    topLeftCorner: { x: 32, y: 16 },
+    topRightCorner: { x: 64, y: 16 },
+    bottomRightCorner: { x: 64, y: 48 },
+    bottomLeftCorner: { x: 32, y: 48 }
+  };
+  const full = claimCrop(frame, location);
+  const compact = claimCrop(frame, location, 840);
+  const retry = claimCrop(frame, location, 1400);
+  assert.deepEqual([full.width, full.height], [1400, 400]);
+  assert.deepEqual([compact.width, compact.height], [96, 27]);
+  assert.deepEqual(retry, compact);
+  for (const x of [0, 24, 48, 72]) {
+    const compactOffset = x * 4;
+    const fullOffset = (x / compact.width) * full.width * 4;
+    assert.deepEqual(
+      compact.data.subarray(compactOffset, compactOffset + 4),
+      full.data.subarray(fullOffset, fullOffset + 4)
+    );
+  }
+});
+test('larger claim crops fit the API limits at their source aspect ratio', () => {
+  const width = 1920;
+  const height = 1080;
+  const frame = { width, height, data: new Uint8ClampedArray(width * height * 4) };
+  const location = {
+    topLeftCorner: { x: 450, y: 8 },
+    topRightCorner: { x: 1010, y: 8 },
+    bottomRightCorner: { x: 1010, y: 569 },
+    bottomLeftCorner: { x: 450, y: 569 }
+  };
+  const compact = claimCrop(frame, location, 840);
+  const retry = claimCrop(frame, location, 1400);
+  assert.deepEqual([compact.width, compact.height], [840, 238]);
+  assert.deepEqual([retry.width, retry.height], [1400, 397]);
 });
 const frame = { width: 4, height: 4, data: new Uint8ClampedArray(64) };
 const location = {

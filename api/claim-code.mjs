@@ -1,5 +1,8 @@
 const maxImageBytes = 2_500_000;
-const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const imageSignatures = new Map([
+  ['image/png', Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])],
+  ['image/jpeg', Buffer.from([255, 216, 255])]
+]);
 
 function jsonError(status, error, headers) {
   return Response.json(
@@ -23,8 +26,10 @@ async function claimCode(request) {
   if (!apiKey) {
     return jsonError(503, '服务端尚未配置 DeepSeek API 密钥');
   }
-  if (request.headers.get('content-type') !== 'image/png') {
-    return jsonError(415, '领取码裁图必须为 PNG');
+  const imageType = request.headers.get('content-type');
+  const signature = imageSignatures.get(imageType);
+  if (!signature) {
+    return jsonError(415, '领取码裁图必须为 PNG 或 JPEG');
   }
   if (Number(request.headers.get('content-length')) > maxImageBytes) {
     return jsonError(413, '领取码裁图过大');
@@ -55,7 +60,7 @@ async function claimCode(request) {
   }
 
   const image = Buffer.concat(chunks, imageBytes);
-  if (!image.subarray(0, pngSignature.length).equals(pngSignature)) {
+  if (!image.subarray(0, signature.length).equals(signature)) {
     return jsonError(400, '领取码裁图无效');
   }
 
@@ -83,7 +88,7 @@ async function claimCode(request) {
               },
               {
                 type: 'image_url',
-                image_url: { url: `data:image/png;base64,${image.toString('base64')}` }
+                image_url: { url: `data:${imageType};base64,${image.toString('base64')}` }
               }
             ]
           }
