@@ -6,6 +6,7 @@ function app() {
   const elements = new Map();
   function el() {
     let textContent = '';
+    const styles = new Map();
     return {
       children: [],
       value: '',
@@ -15,6 +16,11 @@ function app() {
         this.children = [];
       },
       classList: { toggle() {} },
+      style: {
+        setProperty: (name, value) => styles.set(name, value),
+        removeProperty: name => styles.delete(name),
+        getPropertyValue: name => styles.get(name) || ''
+      },
       append(...v) {
         this.children.push(...v);
       },
@@ -60,6 +66,35 @@ function app() {
   vm.runInContext(fs.readFileSync('public/app.js', 'utf8'), context);
   return { run: code => vm.runInContext(code, context), elements };
 }
+test('camera prefers 4:3 and the preview follows the actual frame size', async t => {
+  const { run, elements } = app();
+  const preview = elements.get('viewport');
+  t.after(() => run('stop(); clearTimeout(feedbackTimer)'));
+  run(`
+    let requested;
+    navigator.mediaDevices = {
+      async getUserMedia(options) {
+        requested = options.video;
+        return { getTracks: () => [] };
+      }
+    };
+    Object.assign($('video'), {
+      videoWidth: 720,
+      videoHeight: 960,
+      play: async () => {}
+    });
+  `);
+  await run("$('start').onclick()");
+  assert.equal(run('requested.width.ideal / requested.height.ideal'), 4 / 3);
+  assert.equal(run('requested.aspectRatio.ideal'), 4 / 3);
+  assert.equal(preview.style.getPropertyValue('--preview-ratio'), '0.75');
+
+  run("$('video').videoHeight = 1280; $('video').onresize()");
+  assert.equal(preview.style.getPropertyValue('--preview-ratio'), '0.5625');
+
+  await run("$('start').onclick()");
+  assert.equal(preview.style.getPropertyValue('--preview-ratio'), '');
+});
 test('URL protocols are restricted to HTTP and HTTPS', () => {
   const { run } = app();
   assert.equal(run("ticketURL('javascript:alert(1)')"), null);

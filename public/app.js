@@ -814,6 +814,13 @@ $('export').onclick = () => {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 };
+function syncPreviewRatio() {
+  const { videoWidth, videoHeight } = $('video');
+  if (running && videoWidth && videoHeight) {
+    $('viewport').style.setProperty('--preview-ratio', String(videoWidth / videoHeight));
+  }
+}
+$('video').onresize = syncPreviewRatio;
 function stop() {
   invalidateScan();
   running = false;
@@ -821,6 +828,7 @@ function stop() {
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null;
   $('video').srcObject = null;
+  $('viewport').style.removeProperty('--preview-ratio');
   $('placeholder').hidden = false;
   $('start').textContent = state.records.length ? '⌁ 继续扫描' : '⌁ 开始扫描';
   $('status').textContent = '已暂停';
@@ -850,7 +858,8 @@ async function start() {
       video: {
         facingMode: { ideal: 'environment' },
         width: { ideal: 1280 },
-        height: { ideal: 720 }
+        height: { ideal: 960 },
+        aspectRatio: { ideal: 4 / 3 }
       }
     });
     if (mySession !== session) {
@@ -859,7 +868,9 @@ async function start() {
     }
     $('video').srcObject = stream;
     await $('video').play();
+    if (mySession !== session) return;
     running = true;
+    syncPreviewRatio();
     $('placeholder').hidden = true;
     $('start').textContent = 'Ⅱ 暂停扫描';
     $('status').textContent = '● 扫描中';

@@ -84,13 +84,9 @@
 .scan-mode select:focus-visible {
   outline: 3px solid #95c3ac;
 }
-.dual-mode video {
-  object-fit: contain;
-}
 .dual-mode .reticle {
   width: 80%;
   height: 78%;
-  max-height: none;
   border-radius: 12px;
 }
 .claim-control {
