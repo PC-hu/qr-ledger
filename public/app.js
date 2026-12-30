@@ -21,6 +21,7 @@ function normalizeSettings(s) {
   if (typeof s.soundEnabled !== 'boolean') s.soundEnabled = true;
   if (!['qr', 'both'].includes(s.scanMode)) s.scanMode = 'both';
   if (!['local', 'api'].includes(s.claimMethod)) s.claimMethod = 'api';
+  if (!['right', 'below'].includes(s.claimPosition)) s.claimPosition = 'right';
   return s;
 }
 function read() {
@@ -50,6 +51,7 @@ function scanContext() {
     revision: scanRevision,
     mode: state.scanMode,
     claimMethod: state.claimMethod,
+    claimPosition: state.claimPosition,
     category: state.selectedCategory
   };
 }
@@ -60,6 +62,7 @@ function scanContextCurrent(c) {
     c.revision === scanRevision &&
     c.mode === state.scanMode &&
     c.claimMethod === state.claimMethod &&
+    c.claimPosition === state.claimPosition &&
     c.category === state.selectedCategory
   );
 }
@@ -161,6 +164,7 @@ async function record(content, claimCode = '', context = null) {
         (context &&
           (s.scanMode !== context.mode ||
             s.claimMethod !== context.claimMethod ||
+            s.claimPosition !== context.claimPosition ||
             s.selectedCategory !== context.category))
       )
         return null;
@@ -462,15 +466,21 @@ for (const panelId of ['scanSettings', 'recordFilters']) {
     toggle.setAttribute('aria-expanded', String(!panel.hidden));
   };
 }
+function claimDirection(position) {
+  return position === 'below' ? '下方' : '右侧';
+}
+function claimHint() {
+  return `请拍全二维码与${claimDirection(state.claimPosition)}的领取码`;
+}
 function renderScanSettings() {
   const dual = state.scanMode === 'both';
   $('scanMode').value = state.scanMode;
+  $('claimPosition').value = state.claimPosition;
+  $('claimPositionSetting').hidden = !dual;
   $('claimMethod').value = state.claimMethod;
   $('claimMethodSetting').hidden = !dual;
   $('viewport').classList.toggle('dual-mode', dual);
-  $('scanHint').textContent = dual
-    ? '将二维码和领取码拍入画面'
-    : '将二维码放入取景框';
+  $('scanHint').textContent = dual ? claimHint() : '将二维码放入取景框';
   $('scanPrivacy').textContent =
     dual && state.claimMethod === 'api'
       ? '领取码裁图会发送给 DeepSeek，扫码记录保存在本机。'
@@ -855,7 +865,7 @@ async function start() {
     $('status').textContent = '● 扫描中';
     message(
       state.scanMode === 'both'
-        ? '请拍全二维码与领取码，识别成功后自动保存'
+        ? claimHint() + '，识别成功后自动保存'
         : '对准二维码，识别后将自动保存'
     );
     loop(mySession);
@@ -1105,7 +1115,20 @@ $('scanMode').onchange = async () => {
     await mutate(s => {
       s.scanMode = mode;
     });
-    message(mode === 'both' ? '双识别模式：请拍全二维码与领取码' : '仅二维码模式：识别后立即保存');
+    message(mode === 'both' ? claimHint() : '仅二维码模式：识别后立即保存');
+  } catch (e) {
+    render();
+  }
+};
+$('claimPosition').onchange = async () => {
+  const position = $('claimPosition').value;
+  if (!['right', 'below'].includes(position)) return;
+  invalidateScan();
+  try {
+    await mutate(s => {
+      s.claimPosition = position;
+    });
+    message(claimHint());
   } catch (e) {
     render();
   }
@@ -1289,8 +1312,10 @@ async function scanClaim(content, frame, location, context) {
       apiScan.attempts++;
     }
     const code = useApi
-      ? await recognize(TicketOCR.claimCrop(frame, location, firstApiAttempt ? 840 : 1400))
-      : await TicketOCR.recognizeClaim(frame, location, recognize, current);
+      ? await recognize(
+          TicketOCR.claimCrop(frame, location, firstApiAttempt ? 840 : 1400, context.claimPosition)
+        )
+      : await TicketOCR.recognizeClaim(frame, location, recognize, current, context.claimPosition);
     if (!current()) return;
     const retryLimitMessage =
       apiScan?.attempts === maxClaimApiAttempts
@@ -1303,7 +1328,10 @@ async function scanClaim(content, frame, location, context) {
     if (code) await record(content, code, context);
     else {
       if (apiScan) apiScan.retryAt = Date.now() + claimApiRetryDelayMs;
-      message(retryLimitMessage || '尚未识别到唯一领取码，请拍全下方文字并保持清晰；暂未保存');
+      message(
+        retryLimitMessage ||
+          `尚未识别到唯一领取码，请拍清二维码${claimDirection(context.claimPosition)}的文字，暂未保存`
+      );
     }
   } catch (e) {
     if (!useApi) {

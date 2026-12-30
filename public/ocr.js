@@ -5,12 +5,12 @@
   else root.TicketOCR = api;
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   'use strict';
-  const cropLeft = -0.75;
-  const cropTop = 1.02;
-  const cropSpanX = 3;
-  const cropSpanY = 0.85;
-  const fullCropWidth = 1400;
-  const fullCropHeight = 400;
+  // Coordinates are relative to the upright QR square. Keep the two lines on
+  // the right between the "非卖品" heading and the adjacent transfer notice.
+  const layouts = {
+    right: { left: 1.06, top: 0.44, spanX: 1.04, spanY: 0.6, width: 416, height: 240 },
+    below: { left: -0.75, top: 1.02, spanX: 3, spanY: 0.85, width: 1400, height: 400 }
+  };
 
   function extractClaimCode(text) {
     const normalized = String(text).normalize('NFKC').replace(/\r\n?/g, '\n');
@@ -46,12 +46,13 @@
     };
   }
 
-  function fitClaimCrop(map, maxWidth) {
-    const maxHeight = Math.round((maxWidth * fullCropHeight) / fullCropWidth);
-    const topLeft = map(cropLeft, cropTop);
-    const topRight = map(cropLeft + cropSpanX, cropTop);
-    const bottomLeft = map(cropLeft, cropTop + cropSpanY);
-    const bottomRight = map(cropLeft + cropSpanX, cropTop + cropSpanY);
+  function fitClaimCrop(map, maxWidth, layout) {
+    const { left, top, spanX, spanY } = layout;
+    const maxHeight = Math.round((maxWidth * layout.height) / layout.width);
+    const topLeft = map(left, top);
+    const topRight = map(left + spanX, top);
+    const bottomLeft = map(left, top + spanY);
+    const bottomRight = map(left + spanX, top + spanY);
     const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
     // Use the shorter projected edges to avoid enlarging the narrower side of a tilted ticket.
     const width = Math.min(distance(topLeft, topRight), distance(bottomLeft, bottomRight));
@@ -66,7 +67,9 @@
     };
   }
 
-  function claimCrop(frame, location, maxWidth) {
+  function claimCrop(frame, location, maxWidth, position = 'right') {
+    const layout = layouts[position];
+    const { left, top, spanX, spanY } = layout;
     const corners = [
       location.topLeftCorner,
       location.topRightCorner,
@@ -74,15 +77,12 @@
       location.bottomLeftCorner
     ];
     const map = projectiveMap(corners);
-    const { width, height } =
-      maxWidth === undefined
-        ? { width: fullCropWidth, height: fullCropHeight }
-        : fitClaimCrop(map, maxWidth);
+    const { width, height } = maxWidth === undefined ? layout : fitClaimCrop(map, maxWidth, layout);
     const data = new Uint8ClampedArray(width * height * 4);
     data.fill(255);
     for (let y = 0; y < height; y++)
       for (let x = 0; x < width; x++) {
-        const p = map(cropLeft + (x / width) * cropSpanX, cropTop + (y / height) * cropSpanY);
+        const p = map(left + (x / width) * spanX, top + (y / height) * spanY);
         if (
           !Number.isFinite(p.x) ||
           !Number.isFinite(p.y) ||
@@ -108,9 +108,9 @@
     return { data, width, height };
   }
 
-  async function recognizeClaim(frame, location, recognize, isCurrent = () => true) {
+  async function recognizeClaim(frame, location, recognize, isCurrent = () => true, position) {
     if (!isCurrent()) return '';
-    const text = await recognize(claimCrop(frame, location));
+    const text = await recognize(claimCrop(frame, location, undefined, position));
     return isCurrent() ? extractClaimCode(text) : '';
   }
   return { extractClaimCode, projectiveMap, claimCrop, recognizeClaim };

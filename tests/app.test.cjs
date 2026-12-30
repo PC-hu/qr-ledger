@@ -346,10 +346,13 @@ test('scan settings default to dual mode and API while preserving stored choices
   assert.equal(elements.get('scanMode').value, 'both');
   assert.equal(elements.get('claimMethod').value, 'api');
   assert.equal(elements.get('claimMethodSetting').hidden, false);
+  assert.equal(elements.get('claimPosition').value, 'right');
+  assert.equal(elements.get('claimPositionSetting').hidden, false);
   run(`localStorage.getItem = () => JSON.stringify({ next: 2, records: [{ id: 1 }] });`);
   assert.equal(run('read().scanMode'), 'both');
   assert.equal(run('read().claimMethod'), 'api');
   assert.equal(run('read().records[0].id'), 1);
+  assert.equal(run('read().claimPosition'), 'right');
   run(`localStorage.getItem = () => JSON.stringify({ next: 1, records: [], scanMode: 'qr', claimMethod: 'local' });`);
   assert.equal(run('read().scanMode'), 'qr');
   assert.equal(run('read().claimMethod'), 'local');
@@ -458,6 +461,37 @@ test('claim editor validates, saves and permits clearing; mode choice persists',
   await elements.get('scanMode').onchange();
   assert.equal(run('read().scanMode'), 'both');
 });
+test('changing ticket layout cancels pending scans and persists across QR-only mode', async () => {
+  const { run, elements } = storedApp();
+  run(`running = true;
+    const pending = scanContext();
+    let aborted = false;
+    claimRequest = { abort() { aborted = true; } };
+    claimApiScan = { content: 'ticket', attempts: 4 };`);
+  elements.get('claimPosition').value = 'below';
+  await elements.get('claimPosition').onchange();
+  assert.equal(run('aborted'), true);
+  assert.equal(run('claimApiScan'), null);
+  assert.equal(run('scanContextCurrent(pending)'), false);
+  assert.equal(run('read().claimPosition'), 'below');
+  assert.match(elements.get('scanHint').textContent, /下方/);
+  for (const mode of ['qr', 'both']) {
+    elements.get('scanMode').value = mode;
+    await elements.get('scanMode').onchange();
+    assert.equal(elements.get('claimPositionSetting').hidden, mode === 'qr');
+    assert.equal(elements.get('claimPosition').value, 'below');
+  }
+  run(`state.claimMethod = 'local';
+    let received;
+    getOCRWorker = async () => ({});
+    TicketOCR = { recognizeClaim(frame, location, recognize, current, position) {
+      received = position;
+      return '';
+    } };`);
+  await run("scanClaim('ticket', {}, {}, scanContext())");
+  assert.equal(run('received'), 'below');
+  assert.match(elements.get('feedback').textContent, /下方/);
+});
 test('OCR late results are discarded, and a busy worker never queues a second ticket', async () => {
   const { run } = storedApp();
   run(
@@ -487,7 +521,8 @@ test('API claim recognition sends one corrected crop and skips the local worker'
   getOCRWorker=async()=>{workerLoads++;throw Error('Unexpected local OCR load')};
   AbortController=class {signal={};abort(){}};
   performance={now:()=>0};
-  TicketOCR={claimCrop:()=>{crops++;return {}}};
+  let received;
+  TicketOCR={claimCrop:(frame,location,width,position)=>{received=position;crops++;return {}}};
   const image=new Blob(['example'],{type:'image/png'});
   claimSurface=()=>({toBlob:callback=>callback(image)});
   fetch=async(url,options)=>{
@@ -509,6 +544,7 @@ test('API claim recognition sends one corrected crop and skips the local worker'
   assert.equal(run('state.records[0].claimCode'), '00123456');
   assert.equal(run('requests'), 1);
   assert.equal(run('crops'), 1);
+  assert.equal(run('received'), 'right');
   assert.equal(run('workerLoads'), 0);
   run('clearTimeout(feedbackTimer)');
 });
