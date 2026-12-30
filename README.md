@@ -19,6 +19,8 @@
 
 在 Vercel Marketplace 将 [Upstash for Redis](https://vercel.com/marketplace/upstash/upstash-kv) 连接到项目，确认目标环境有 `KV_REST_API_URL` 和可写的 `KV_REST_API_TOKEN`。在 **Settings → Environment Variables** 添加 DeepSeek 密钥 `API_KEY`，配置 `Production`，需要在预览部署中试用时也给 `Preview` 配置这三个变量。保存后重新部署。连接同一 Redis 数据库的部署共用额度。
 
+当前生产项目的新 Redis 连接使用 Vercel 分配的前缀 `PSTASH_KV_AMBER_FLOWER`。函数优先使用 `PSTASH_KV_AMBER_FLOWER_KV_REST_API_URL` 和 `PSTASH_KV_AMBER_FLOWER_KV_REST_API_TOKEN`，缺少任一项时整组使用上面的无前缀变量。运行时请求失败不会切换数据库，以免绕过限额。
+
 本地联调可在仓库根目录的 `.env.local` 中配置上述三个环境变量，使用 Node.js 20.12 或更新版本运行 `npm run dev`。该命令加载本地配置并启动 Vercel CLI，无需关联项目。打开 `http://localhost:8000`，确认保存模式为“二维码＋领取码”，领取码识别为“DeepSeek API”。已关联 Vercel 项目时，也可以配置 `Development` 环境变量并直接运行 `vercel dev`。
 
 浏览器只把校正后的领取码裁图发送到同源接口。函数校验 PNG 或 JPEG，再向 Redis 申请全站额度，通过后调用 DeepSeek Flash 并原样转发响应体和 HTTP 状态。三个滚动窗口同时生效，每秒最多 3 次，每 15 分钟最多 150 次，每 24 小时最多 900 次。超限返回 `429` 和 `Retry-After`。Redis 未配置或不可用时返回 `503`，可切换到本地 OCR。浏览器解析模型输出，保留数字的前导零。扫码记录保存在当前浏览器，密钥只由函数读取。

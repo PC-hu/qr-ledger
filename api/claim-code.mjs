@@ -47,8 +47,12 @@ function jsonError(status, error, headers) {
 }
 
 async function claimQuotaRetryAfter(requestSignal) {
-  const url = process.env.KV_REST_API_URL;
-  const token = process.env.KV_REST_API_TOKEN;
+  // Vercel assigned this prefix to orange-island. Never mix credentials across stores.
+  const preferredUrl = process.env.PSTASH_KV_AMBER_FLOWER_KV_REST_API_URL;
+  const preferredToken = process.env.PSTASH_KV_AMBER_FLOWER_KV_REST_API_TOKEN;
+  const [url, token] = preferredUrl && preferredToken
+    ? [preferredUrl, preferredToken]
+    : [process.env.KV_REST_API_URL, process.env.KV_REST_API_TOKEN];
   if (!url || !token) throw Error('Claim quota Redis is not configured');
 
   const response = await fetch(url, {

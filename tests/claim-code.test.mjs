@@ -19,7 +19,13 @@ function request(options = {}) {
 }
 
 function mockEnvironment(t) {
-  const values = { API_KEY: 'test-key', KV_REST_API_URL: redisUrl, KV_REST_API_TOKEN: 'redis-token' };
+  const values = {
+    API_KEY: 'test-key',
+    KV_REST_API_URL: redisUrl,
+    KV_REST_API_TOKEN: 'redis-token',
+    PSTASH_KV_AMBER_FLOWER_KV_REST_API_URL: '',
+    PSTASH_KV_AMBER_FLOWER_KV_REST_API_TOKEN: ''
+  };
   const original = Object.keys(values).map(key => [key, process.env[key]]);
   Object.assign(process.env, values);
   t.after(() => {
@@ -106,6 +112,25 @@ test('the function reserves quota and forwards DeepSeek response bytes and statu
   assert.equal(upstream.mock.callCount(), 2);
   assert.equal(reservations.length, 2);
   assert.equal(new Set(reservations).size, 2);
+});
+
+test('quota prefers the new store and never mixes URL and token across stores', async t => {
+  mockEnvironment(t);
+  const fetch = mockFetch(t, async () => Response.json({ result: 1000 }));
+  const newUrl = 'https://new-redis.example';
+  for (const [url, token, expectedUrl, expectedToken] of [
+    [newUrl, 'new-token', newUrl, 'new-token'],
+    [newUrl, '', redisUrl, 'redis-token'],
+    ['', 'new-token', redisUrl, 'redis-token']
+  ]) {
+    process.env.PSTASH_KV_AMBER_FLOWER_KV_REST_API_URL = url;
+    process.env.PSTASH_KV_AMBER_FLOWER_KV_REST_API_TOKEN = token;
+    assert.equal((await claimCode.fetch(request())).status, 429);
+    const [target, options] = fetch.mock.calls.at(-1).arguments;
+    assert.equal(target, expectedUrl);
+    assert.equal(options.headers.Authorization, 'Bearer ' + expectedToken);
+  }
+  assert.equal(fetch.mock.callCount(), 3);
 });
 
 test('exhausted quota returns 429 and rounds the retry delay up to seconds', async t => {
