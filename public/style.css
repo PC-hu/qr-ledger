@@ -475,11 +475,36 @@ textarea {
   font-variant-numeric: tabular-nums;
   color: #52795b;
 }
-.opened {
-  color: #17664f;
+.ticket-controls .opened,
+.ticket-controls .unopened {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 66px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
 }
-.unopened {
-  color: #82907f;
+.ticket-controls .opened {
+  color: #fff;
+  background: #17664f;
+  border-color: #17664f;
+}
+.ticket-controls .opened::before {
+  content: "✓";
+}
+.ticket-controls .unopened {
+  color: #7c2d12;
+  background: #ffedd5;
+  border-color: #c2410c;
+  border-style: dashed;
+}
+.ticket-controls .unopened::before {
+  content: "○";
 }
 .binding {
   display: inline-flex;
